@@ -21,11 +21,14 @@ this file wins.
 - Purpose: calm underwater scene that distracts children during hospital procedures. A nurse controls the
   session from a phone browser: WebSocket `ws://<quest-ip>:8080/control`, nurse panel served over HTTP on port 8081
   (`Assets/StreamingAssets/WebUI/nurse-panel.html`).
-- Code: `Assets/Scripts/` (namespace `PediatricVR`): Core, Network, Scene, Audio, Input, Profiles, UI, Editor.
+- Code: `Assets/Scripts/` (namespace `PediatricVR`): Core, Network, Scene, Audio, Motion, Profiles, UI, Editor.
   Main scene: `Assets/Scenes/Main.unity`. Editor menu: **PediatricVR → Build Quest APK / Install APK via ADB**.
+- **Start here:** current state, branches and next steps: [docs/HANDOFF.md](docs/HANDOFF.md).
 - Setup, Inspector wiring, ADB commands and the manual test checklist: [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md).
-- There are no automated tests yet. When adding them, use the Unity Test Framework with an asmdef under
-  `Assets/Tests/` (EditMode for pure logic such as command parsing and session state).
+- Tests: Unity Test Framework, EditMode, `Assets/Tests/Editor` (asmdef `PediatricVR.Tests.Editor`). Testable
+  runtime logic goes in `Assets/Scripts/Motion` (asmdef `PediatricVR.Motion`), because tests cannot reference
+  Assembly-CSharp. 3D creatures come from Blender scripts in `tools/blender` (skill
+  [creature-generator](.claude/skills/creature-generator/SKILL.md)).
 - Headset, comfort, network-contract and build rules: the project skill [quest-vr](.claude/skills/quest-vr/SKILL.md).
 
 ## Privacy

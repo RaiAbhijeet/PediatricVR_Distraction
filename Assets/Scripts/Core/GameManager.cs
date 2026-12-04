@@ -83,6 +83,8 @@ namespace PediatricVR
             OnProfileChanged?.Invoke(profile);
 
             idleScreen.Hide();
+            // Remember where the child sits and faces: creatures, turtle and seabed stay in front of them.
+            if (Camera.main != null) ViewerFrame.Capture(Camera.main.transform);
             profileManager.ApplyProfile(profile);
             underwaterController.StartExperience(profile);
             audioManager.PlayAmbient();

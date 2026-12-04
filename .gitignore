@@ -105,3 +105,9 @@ InitTestScene*.unity*
 
 # Auto-generated scenes by play mode tests
 /[Aa]ssets/[Ii]nit[Tt]est[Ss]cene*.unity*
+
+# Visual Studio workload file written by Unity
+.vsconfig
+
+# Python bytecode (Blender generator scripts)
+__pycache__/

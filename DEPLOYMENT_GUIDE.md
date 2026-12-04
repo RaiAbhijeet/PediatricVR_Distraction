@@ -159,8 +159,8 @@ Main.unity
 │     │
 │     ├── SunRayLight                 ← Directional Light
 │     │
-│     └── GuidedCreature              ← Scripts: HeadOrientationInput
-│           (sea turtle mesh — Profile B only — disabled by default)
+│     └── GuidedCreature              ← Scripts: FishSchool (1 sea turtle), HandPetting
+│           (Profile B only — disabled by default)
 │
 ├── [FadeCanvas]                      ← World Space Canvas, child of CenterEyeAnchor
 │     └── FadeImage                   ← Image component, full rect, black
@@ -217,8 +217,8 @@ This is where most integration bugs come from. Wire every field.
 | Field | Assign |
 |---|---|
 | Underwater Controller | [UnderwaterScene] → UnderwaterController |
-| Head Orientation Input | GuidedCreature → HeadOrientationInput |
 | Audio Manager | [AudioManager] → AmbientAudioManager |
+| Guided Creature | GuidedCreature (set by the menu command below, scale 0.7) |
 
 ### UnderwaterController
 
@@ -231,23 +231,38 @@ This is where most integration bugs come from. Wire every field.
 | Plankton Particles | PlanktonParticles → ParticleSystem |
 | Fade Overlay | FadeImage → CanvasGroup |
 
-### Each FishSchool (x3)
+### Fish schools, guided turtle and seabed (set by a menu command)
 
-| Field | Assign |
-|---|---|
-| Fish Prefab | Your fish prefab (see § 9) |
-| Fish Count | 8–12 |
-| School Radius | 1.5–2.5 |
-| Swim Speed | 0.25 (adjust after testing) |
-| Waypoint Radius | 5–8 |
+The creatures, their paths and the seabed are set up by **PediatricVR → Generated Creatures → Assign To Main
+Scene Schools** (`Assets/Scripts/Editor/GeneratedCreaturesTool.cs`, tables `SchoolAssignments`, `SchoolArcs` and
+`SeabedProps`). Change values there and run the command again instead of editing them in the Inspector.
 
-### HeadOrientationInput (on GuidedCreature)
-
-| Field | Assign |
-|---|---|
-| XR Camera | CenterEyeAnchor → Camera component |
-| Guided Creature | GuidedCreature Transform |
-| Creature Lead Distance | 3.0 |
+- **The child is seated and does not look behind.** When a session starts, `GameManager` stores the child's head
+  position and facing (`ViewerFrame`). Everything is placed relative to that.
+- **Fish schools** (`FishSchool`) swim on an arc in front of the child (`ViewArc`): each enters from one side,
+  crosses in front, leaves at the other side and comes back. Arc limit is 80–95° from straight ahead, so never
+  behind. Distances: reef fish 2.8–7 m, dolphins and mantas 5.5–9 m, whale 10–14 m.
+- **Visits** (`VisitLoop`, column `visit` in `SchoolArcs`): on every pass through the middle of the view a school
+  swims one flat circle in front of the child (reef fish 1.2 m, dolphins and mantas 2.5 m, whale 3 m, turtle
+  0.9 m), smiles (`Greeter.Smile`: both eyes squint, a gentle roll) when it swims towards the child, then carries
+  on. The nearest fish stays at least 1 m from the head; if a circle would come closer it bends away from the
+  child instead, or is skipped.
+- **Turtle** (Profile B, GuidedCreature = `FishSchool` with one sea turtle, scale 0.7): roams like the schools,
+  closer and lower (2.5–4.5 m, 0.6 m below to 0.2 m above eye height), and visits too.
+- **Hand petting** (Profile B, `HandPetting` on GuidedCreature, always on): when the child holds a hand out in
+  front (at least 0.3 m from the head, not resting on the lap) for 0.6 s, the turtle swims slowly to just beyond
+  the hand and waits side-on, its centre at least 0.6 m from the head. Touching it makes it greet (wink, flipper
+  wave, bubbles, chime; at most every 3 s). 1.5 s after the hand is gone it swims off and roams again. Works with
+  tracked hands and with Touch controllers. Hand tracking is on in `OculusProjectConfig` (controllers and hands);
+  the Meta build step adds the manifest entries. Hand positions stay on the headset and are never stored.
+- **Greetings** (both profiles, `GazeGreetings` on GameManager): when the child looks at a fish school, the
+  dolphins, the mantas, the whale or the turtle for 1 s (head direction; Quest 3S has no eye tracking), the
+  creatures wink with the eye facing the child, do a small move (`Greeter`: fish wiggle, turtle waves a
+  flipper, dolphin rolls, manta beats its wings, whale nods), blow a few bubbles and a soft chime plays (made in
+  code by `ChimeSynth`, volume follows the profile's music volume). At most one greeting every 3 s, the same
+  creature at most every 20 s.
+- **Seabed** (`SeabedGroup` with `ViewerAnchored`): a 15 m sand patch with rocks, corals, seaweed, starfish and
+  shells, 1.6 m below eye height, its centre 3.5 m in front of the child.
 
 ### AmbientAudioManager (AudioSources on same GameObject)
 
@@ -628,8 +643,17 @@ Complete in order. Do not skip to Quest testing without passing § 14.1.
 
 ### 14.3 Profile Testing
 
-- [ ] Profile A: HeadOrientationInput is disabled, fish move slowly, music is quieter
-- [ ] Profile B: HeadOrientationInput is enabled, GuidedCreature visible and responds to head yaw
+- [ ] Profile A: no turtle, fish move slowly, music is quieter
+- [ ] Profile B: the turtle swims in from the side, roams in front like the other creatures and comes back;
+      it never goes behind
+- [ ] Profile B: hold a hand out in front for about 1 s → the turtle swims slowly to it and waits side-on (not
+      in your face); touch it → it greets with bubbles and a chime; lower the hand → it swims off after ~1.5 s
+- [ ] Both profiles: each school swims a circle in front of you on every pass and the animals smile (eyes squint)
+      as they swim towards you; nothing comes closer than about 1 m
+- [ ] Both profiles: fish schools, dolphins, mantas and the whale keep crossing in front of the child; none stays
+      behind
+- [ ] Both profiles: looking at a creature for about 1 s makes it wink and greet, with bubbles and a soft chime;
+      it does not greet again straight away
 - [ ] Switch profiles between sessions: start A, stop, start B — no leftover state
 
 ### 14.4 Resilience Testing
@@ -718,7 +742,7 @@ This ensures the network server is up before GameManager tries to log its addres
 | Day 3 | Wire all Inspector references (§ 6), first Quest build, idle screen visible |
 | Day 4 | Nurse panel WebSocket test end-to-end, start/stop flow working |
 | Day 5 | Audio integration, fade transitions, auto-launch ADB setup |
-| Day 6–7 | Profile A/B switching, head orientation testing (Profile B), full checklist (§ 14) |
+| Day 6–7 | Profile A/B switching, hand petting test (Profile B), full checklist (§ 14) |
 
 ---
 
