@@ -37,6 +37,8 @@ namespace PediatricVR
         [SerializeField] private AmbientAudioManager  audioManager;
         [Tooltip("Sea turtle — enabled only for Profile B. Must be inactive by default in scene.")]
         [SerializeField] private GameObject           guidedCreature;
+        [Tooltip("Scale of the guided creature. 1 = the generated model's real size (sea turtle about 0.9 m).")]
+        [SerializeField] private float                guidedCreatureScale = 1f;
 
         // ══════════════════════════════════════════════════════
         // Public API
@@ -101,22 +103,11 @@ namespace PediatricVR
             if (headOrientationInput != null)
                 headOrientationInput.enabled = true;
 
-            // Profile B: guided — show the sea turtle 4 m in front of the player
+            // Profile B: guided — show the sea turtle. HeadOrientationInput places it in front of the
+            // child (facing them) when it becomes active, and steers it from then on.
             if (guidedCreature != null)
             {
-                Camera cam = Camera.main;
-                if (cam != null)
-                {
-                    Vector3 fwd = cam.transform.forward;
-                    fwd.y = 0f;
-                    if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
-                    fwd.Normalize();
-                    guidedCreature.transform.position = cam.transform.position
-                        + fwd * 4f
-                        + Vector3.down * 0.5f;
-                    guidedCreature.transform.rotation = Quaternion.LookRotation(-fwd, Vector3.up);
-                }
-                guidedCreature.transform.localScale = Vector3.one * 0.4f;
+                guidedCreature.transform.localScale = Vector3.one * guidedCreatureScale;
                 guidedCreature.SetActive(true);
             }
         }

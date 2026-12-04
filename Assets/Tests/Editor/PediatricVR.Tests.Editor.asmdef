@@ -3,7 +3,8 @@
     "rootNamespace": "PediatricVR.Tests",
     "references": [
         "UnityEngine.TestRunner",
-        "UnityEditor.TestRunner"
+        "UnityEditor.TestRunner",
+        "PediatricVR.Motion"
     ],
     "includePlatforms": [
         "Editor"

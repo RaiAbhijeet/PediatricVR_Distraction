@@ -231,23 +231,22 @@ This is where most integration bugs come from. Wire every field.
 | Plankton Particles | PlanktonParticles → ParticleSystem |
 | Fade Overlay | FadeImage → CanvasGroup |
 
-### Each FishSchool (x3)
+### Fish schools, guided turtle and seabed (set by a menu command)
 
-| Field | Assign |
-|---|---|
-| Fish Prefab | Your fish prefab (see § 9) |
-| Fish Count | 8–12 |
-| School Radius | 1.5–2.5 |
-| Swim Speed | 0.25 (adjust after testing) |
-| Waypoint Radius | 5–8 |
+The creatures, their paths and the seabed are set up by **PediatricVR → Generated Creatures → Assign To Main
+Scene Schools** (`Assets/Scripts/Editor/GeneratedCreaturesTool.cs`, tables `SchoolAssignments`, `SchoolArcs` and
+`SeabedProps`). Change values there and run the command again instead of editing them in the Inspector.
 
-### HeadOrientationInput (on GuidedCreature)
-
-| Field | Assign |
-|---|---|
-| XR Camera | CenterEyeAnchor → Camera component |
-| Guided Creature | GuidedCreature Transform |
-| Creature Lead Distance | 3.0 |
+- **The child is seated and does not look behind.** When a session starts, `GameManager` stores the child's head
+  position and facing (`ViewerFrame`). Everything is placed relative to that.
+- **Fish schools** (`FishSchool`) swim on an arc in front of the child (`ViewArc`): each enters from one side,
+  crosses in front, leaves at the other side and comes back. Arc limit is 80–95° from straight ahead, so never
+  behind. Distances: reef fish 2.8–7 m, dolphins and mantas 5.5–9 m, whale 10–14 m.
+- **Guided turtle** (Profile B, `HeadOrientationInput` on GuidedCreature): swims on an arc 3 m in front, 0.3 m
+  below eye height. It follows the child's gaze left or right (up to 60°), swims side-on, and turns to face the
+  child when it arrives. With the head straight ahead it drifts slowly side to side.
+- **Seabed** (`SeabedGroup` with `ViewerAnchored`): a 15 m sand patch with rocks, corals, seaweed, starfish and
+  shells, 1.6 m below eye height, its centre 3.5 m in front of the child.
 
 ### AmbientAudioManager (AudioSources on same GameObject)
 
@@ -629,7 +628,10 @@ Complete in order. Do not skip to Quest testing without passing § 14.1.
 ### 14.3 Profile Testing
 
 - [ ] Profile A: HeadOrientationInput is disabled, fish move slowly, music is quieter
-- [ ] Profile B: HeadOrientationInput is enabled, GuidedCreature visible and responds to head yaw
+- [ ] Profile B: the turtle appears 3 m ahead facing the child, swims to where the child looks, turns to face
+      the child when it arrives, and never goes behind
+- [ ] Both profiles: fish schools, dolphins, mantas and the whale keep crossing in front of the child; none stays
+      behind
 - [ ] Switch profiles between sessions: start A, stop, start B — no leftover state
 
 ### 14.4 Resilience Testing

@@ -2,8 +2,11 @@
 // PediatricVR — FishSchool.cs
 //
 // A simple procedural fish school. Each school moves as a unit
-// toward randomly-chosen waypoints, while individual fish bob
-// on a sine wave offset by their index (natural-looking stagger).
+// along waypoints on an arc IN FRONT of the seated child (see ViewArc):
+// it swims into view from one side, crosses in front, leaves at the
+// other side and comes back. It never goes behind the child, who is
+// often sitting still during a procedure and does not turn around.
+// Individual fish bob on a sine wave offset by their index.
 //
 // This is intentionally simple — no full boids. The goal is
 // calm, predictable, non-startling movement for anxious children.
@@ -35,27 +38,33 @@ namespace PediatricVR
 
         [Header("Movement")]
         [SerializeField] private float swimSpeed      = 0.25f;
-        [SerializeField] private float rotationSpeed  = 1.5f;
-        [Tooltip("How far from current position to pick the next waypoint.")]
-        [SerializeField] private float waypointRadius = 6f;
+        [Tooltip("Turn rate in degrees per second (raised automatically at high speed so the school can reach its waypoints).")]
+        [SerializeField] private float turnSpeed      = 30f;
         [Tooltip("Arrive-threshold: how close to get before picking a new waypoint.")]
         [SerializeField] private float arriveDistance = 1.5f;
+
+        [Header("Viewing Arc (in front of the child)")]
+        [Tooltip("Where this school may swim, relative to the child's position and facing at session start.")]
+        [SerializeField] private ArcSettings arc = ArcSettings.Default;
+
+        [Header("Swim Animation (Animator on the prefab, optional)")]
+        [Tooltip("Each fish plays its swim loop at a random speed in this range, so the school doesn't move in sync.")]
+        [SerializeField] private Vector2 animationSpeedRange = new Vector2(0.85f, 1.15f);
 
         [Header("Bob Animation")]
         [SerializeField] private float bobAmplitude  = 0.12f;
         [SerializeField] private float bobFrequency  = 0.75f;
 
-        [Header("Spawn Bounds")]
-        [Tooltip("School will not wander outside a box this large around its start position.")]
-        [SerializeField] private Vector3 wanderBounds = new Vector3(12f, 3f, 12f);
-
         // ── Private ────────────────────────────────────────────
         private readonly List<GameObject> _fishInstances   = new();
         private readonly List<Vector3>    _localOffsets    = new();
+        private readonly List<Animator>   _animators       = new();
 
-        private Vector3 _startPosition;
-        private Vector3 _targetWaypoint;
-        private bool    _isActive;
+        private Vector3       _targetWaypoint;      // world space
+        private float         _waypointAngle;
+        private int           _sweep = 1;
+        private bool          _isActive;
+        private System.Random _rng;
 
         // ══════════════════════════════════════════════════════
         // Unity Lifecycle
@@ -63,9 +72,8 @@ namespace PediatricVR
 
         private void Awake()
         {
-            _startPosition = transform.position;
+            _rng = new System.Random(gameObject.name.GetHashCode());   // deterministic per school
             SpawnFish();
-            PickNewWaypoint();
         }
 
         private void Update()
@@ -87,9 +95,17 @@ namespace PediatricVR
 
         public void SetActive(bool active)
         {
+            if (active && !_isActive) EnterFromSide();
             _isActive = active;
             foreach (var fish in _fishInstances)
                 if (fish != null) fish.SetActive(active);
+
+            // Animators restart when their GameObject is enabled: give every fish its own
+            // point in the swim loop so the school doesn't flap in step.
+            if (active)
+                foreach (var anim in _animators)
+                    if (anim != null && anim.runtimeAnimatorController != null)
+                        anim.Play(0, 0, Random.value);
         }
 
         // ══════════════════════════════════════════════════════
@@ -109,32 +125,49 @@ namespace PediatricVR
             for (int i = 0; i < fishCount; i++)
             {
                 Vector3 offset = Random.insideUnitSphere * schoolRadius;
+                offset.y *= 0.4f;                       // schools are flatter than tall: fish stay clear of the seabed
                 Vector3 spawnPos = transform.position + offset;
 
                 var fish = Instantiate(fishPrefab, spawnPos, Quaternion.identity, transform);
+                var anim = fish.GetComponentInChildren<Animator>();
+                if (anim != null)
+                {
+                    anim.speed = Random.Range(animationSpeedRange.x, animationSpeedRange.y);
+                    _animators.Add(anim);
+                }
                 fish.SetActive(false);
                 _fishInstances.Add(fish);
                 _localOffsets.Add(offset);
             }
         }
 
+        /// <summary>Session start: place the school off to one side of the child, facing along the arc.</summary>
+        private void EnterFromSide()
+        {
+            if (!ViewerFrame.Captured && Camera.main != null) ViewerFrame.Capture(Camera.main.transform);
+
+            Vector3 local = ViewArc.StartPoint(arc, _rng, out _waypointAngle, out _sweep);
+            transform.position = ViewerFrame.ToWorld(local);
+            PickNewWaypoint();
+            Vector3 dir = _targetWaypoint - transform.position;
+            dir.y = 0f;
+            if (dir.sqrMagnitude > 0.001f) transform.rotation = Quaternion.LookRotation(dir.normalized);
+        }
+
         private void MoveSchoolTowardWaypoint()
         {
-            float distance = Vector3.Distance(transform.position, _targetWaypoint);
-            if (distance < arriveDistance) PickNewWaypoint();
+            if (Vector3.Distance(transform.position, _targetWaypoint) < arriveDistance) PickNewWaypoint();
 
-            transform.position = Vector3.MoveTowards(
-                transform.position,
-                _targetWaypoint,
-                swimSpeed * Time.deltaTime
-            );
-
-            Vector3 dir = (_targetWaypoint - transform.position);
+            // Turn towards the waypoint, then swim along the heading: curved, natural paths, no sideways sliding.
+            Vector3 dir = _targetWaypoint - transform.position;
             if (dir.sqrMagnitude > 0.001f)
             {
-                Quaternion targetRot = Quaternion.LookRotation(dir.normalized);
-                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, rotationSpeed * Time.deltaTime);
+                // Turn radius (speed / turn rate) must stay below the arrive distance, or the school circles its waypoint.
+                float minTurn = swimSpeed / (arriveDistance * 0.6f) * Mathf.Rad2Deg;
+                float turn = Mathf.Max(turnSpeed, minTurn) * Time.deltaTime;
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dir.normalized), turn);
             }
+            transform.position += transform.forward * (swimSpeed * Time.deltaTime);
         }
 
         private void AnimateIndividualFish()
@@ -158,22 +191,8 @@ namespace PediatricVR
 
         private void PickNewWaypoint()
         {
-            // Random direction biased toward horizontal (fish don't dive steeply)
-            Vector3 randomDir = Random.insideUnitSphere;
-            randomDir.y *= 0.25f;
-            randomDir.Normalize();
-
-            Vector3 candidate = transform.position + randomDir * waypointRadius;
-
-            // Clamp within wander bounds around start position
-            candidate.x = Mathf.Clamp(candidate.x, _startPosition.x - wanderBounds.x * 0.5f,
-                                                     _startPosition.x + wanderBounds.x * 0.5f);
-            candidate.y = Mathf.Clamp(candidate.y, _startPosition.y - wanderBounds.y * 0.5f,
-                                                     _startPosition.y + wanderBounds.y * 0.5f);
-            candidate.z = Mathf.Clamp(candidate.z, _startPosition.z - wanderBounds.z * 0.5f,
-                                                     _startPosition.z + wanderBounds.z * 0.5f);
-
-            _targetWaypoint = candidate;
+            Vector3 local = ViewArc.NextWaypoint(_waypointAngle, _sweep, arc, _rng, out _waypointAngle, out _sweep);
+            _targetWaypoint = ViewerFrame.ToWorld(local);
         }
     }
 }
