@@ -70,6 +70,10 @@
 Assets/Plugins/**           linguist-generated
 Packages/packages-lock.json linguist-generated
 
+# Markdown (docs, CLAUDE.md, skills): always LF, also in the working copy,
+# so tools that write LF don't trigger "LF will be replaced by CRLF" warnings
+*.md                    text eol=lf
+
 # Unity LFS
 *.cubemap               lfs
 *.unitypackage          lfs
