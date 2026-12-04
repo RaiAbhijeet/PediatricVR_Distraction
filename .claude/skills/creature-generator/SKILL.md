@@ -43,6 +43,7 @@ or hand-edited file. Blender 5.3: `C:\Program Files\Blender Foundation\Blender 5
    committing them.
 
 **Don'ts**
-- Don't edit `pvr_common.py` from a delegated task; put a needed helper in the creature script and report it.
+- Don't edit `pvr_common.py` from a delegated task; put a needed helper in the creature script (or a
+  `<topic>_helpers.py` module, which the build runner skips) and report it.
 - Don't write into `Assets/` or start Unity from a delegated task.
 - Don't import models from the internet "to save time"; that is why this generator exists.

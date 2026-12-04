@@ -265,6 +265,9 @@ def add_swim_rig(obj, joints_y, amplitudes_deg, phase_step=0.7, seconds=1.0, fps
 # ── Export ───────────────────────────────────────────────────────────────
 
 def export_fbx(path):
+    # Static pieces have no armature: export no animation, otherwise Blender writes a
+    # take over the default scene range (10 s) and Unity would treat it as a swim clip.
+    rigged = any(o.type == "ARMATURE" for o in bpy.context.scene.objects)
     bpy.ops.export_scene.fbx(
         filepath=path,
         use_selection=False,
@@ -275,7 +278,7 @@ def export_fbx(path):
         axis_up="Y",
         add_leaf_bones=False,
         use_armature_deform_only=True,
-        bake_anim=True,
+        bake_anim=rigged,
         bake_anim_use_all_bones=True,
         bake_anim_use_nla_strips=False,
         bake_anim_use_all_actions=False,
