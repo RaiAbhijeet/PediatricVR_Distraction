@@ -11,6 +11,15 @@ right size in metres, faces +Z in Unity and comes with a looping swim animation.
   swatch. One shared material (URP Simple Lit) for all creatures.
 - Swim animation: a short bone chain (4 bones) with a looping side-to-side wave, exported in the FBX.
 - No pairing PIN in the network phase (user decision, 2026-12-04).
+- No shark: it can frighten children. `Shark_School` is removed; a friendly cartoon whale replaces the old whale
+  (user decision, 2026-12-04).
+- The old downloaded props (AlienEggs, Iceberg) are replaced by a generated seabed group: a sand patch with rocks,
+  corals, seaweed, starfish and shells, 1.6 m below eye level, about 3 m ahead (user decision, 2026-12-04).
+- After the first Quest test (user, 2026-12-04): the seabed is 3x bigger (15 m sand patch, 30 props); all creatures
+  stay in front of the seated child (arc of at most 95 degrees, crossing in front again and again, never behind);
+  the guided turtle follows the child's gaze, swims side-on and turns to face the child when it arrives.
+- All downloaded models, their prefabs, controllers and setup tools (`FishSetupTool`, `ModelSetupTool`) and the
+  Unity template leftovers (SampleScene, Readme, TutorialInfo, CubeMaterial) are deleted (user decision, 2026-12-04).
 
 ## Intended changes
 1. `tools/blender/` — generator scripts (shared helpers + one script per creature) and a runner script.
@@ -20,15 +29,17 @@ right size in metres, faces +Z in Unity and comes with a looping swim animation.
 4. `Assets/Materials/PediatricVR_Creatures.mat` — shared creature material.
 5. `Assets/Tests/Editor/` — EditMode tests for every generated model: triangle budget, size, facing direction,
    looping swim clip, material.
-6. Later: remaining creatures (fish variants, turtle, dolphin, ray), environment pieces, then swap the old models in
-   the scene and remove them.
+6. Done: all creatures (3 reef fish, turtle, dolphin, manta ray, whale) and seabed pieces (sand patch, rock, corals,
+   seaweed, starfish, shell); `GeneratedCreaturesTool.BatchBuildAndAssign` wires them into `Main.unity`.
+7. Done: old models, prefabs, controllers, setup tools and template files removed; scene tests guard against
+   downloaded models, missing prefabs and a shark coming back.
 
 ## Triangle budgets
 | Creature | Budget |
 |---|---|
 | Small school fish (clownfish etc.) | ≤ 900 |
-| Turtle, dolphin, ray | ≤ 3,000 |
-| Environment piece | ≤ 5,000 |
+| Turtle, dolphin, ray, whale | ≤ 3,000 |
+| Environment piece | ≤ 1,500 (rocks/shells ≤ 400) |
 
 ## Verification
 - Blender: `tools/blender/build_creatures.ps1` regenerates all models and writes preview renders.

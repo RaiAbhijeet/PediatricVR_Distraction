@@ -48,6 +48,18 @@ namespace PediatricVR.EditorTools
                 importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), MaterialName), shared);
         }
 
+        private void OnPostprocessModel(GameObject root)
+        {
+            if (!IsGenerated(assetPath)) return;
+
+            // Generic import adds an Animator to every model; static pieces (no rig) don't need one.
+            if (root.GetComponentInChildren<SkinnedMeshRenderer>() == null)
+            {
+                var animator = root.GetComponent<Animator>();
+                if (animator != null) Object.DestroyImmediate(animator);
+            }
+        }
+
         private void OnPreprocessAnimation()
         {
             if (!IsGenerated(assetPath)) return;

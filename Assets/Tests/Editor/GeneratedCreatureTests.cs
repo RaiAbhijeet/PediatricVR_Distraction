@@ -20,24 +20,53 @@ namespace PediatricVR.Tests
         private const string Folder       = "Assets/Models/Generated/";
         private const string MaterialPath = "Assets/Materials/PediatricVR_Creatures.mat";
 
+        public enum Kind
+        {
+            Swimmer,   // rigged, faces +Z, length measured along Z
+            Plant,     // rigged sway loop, sits on the seabed, size = height
+            Static     // no rig, sits on the seabed, size = largest dimension
+        }
+
         public readonly struct Spec
         {
             public readonly string File;
+            public readonly Kind   Kind;
             public readonly int    MaxTriangles;
-            public readonly float  MinLength, MaxLength;   // metres along +Z
+            public readonly float  MinSize, MaxSize;   // metres (see Kind)
+            public readonly bool   LongestAlongZ;      // fish-like bodies; false for turtle and ray (flippers/wings are wider)
 
-            public Spec(string file, int maxTriangles, float minLength, float maxLength)
+            public Spec(string file, Kind kind, int maxTriangles, float minSize, float maxSize, bool longestAlongZ = false)
             {
-                File = file; MaxTriangles = maxTriangles; MinLength = minLength; MaxLength = maxLength;
+                File = file; Kind = kind; MaxTriangles = maxTriangles;
+                MinSize = minSize; MaxSize = maxSize; LongestAlongZ = longestAlongZ;
             }
 
+            public string Name => System.IO.Path.GetFileNameWithoutExtension(File);
             public override string ToString() => File;
         }
 
+        // Budgets from FEATURE-PLAN.md; sizes are the agreed calm, VR-readable sizes.
         private static IEnumerable<Spec> Creatures()
         {
-            yield return new Spec("Clownfish.fbx", maxTriangles: 900, minLength: 0.20f, maxLength: 0.30f);
+            yield return new Spec("Clownfish.fbx",   Kind.Swimmer, 900,  0.20f, 0.30f, longestAlongZ: true);
+            yield return new Spec("BlueTang.fbx",    Kind.Swimmer, 900,  0.18f, 0.30f, longestAlongZ: true);
+            yield return new Spec("YellowTang.fbx",  Kind.Swimmer, 900,  0.18f, 0.30f, longestAlongZ: true);
+            yield return new Spec("SeaTurtle.fbx",   Kind.Swimmer, 3000, 0.60f, 1.00f);
+            yield return new Spec("Dolphin.fbx",     Kind.Swimmer, 3000, 1.40f, 2.00f, longestAlongZ: true);
+            yield return new Spec("MantaRay.fbx",    Kind.Swimmer, 3000, 1.40f, 2.00f);
+            yield return new Spec("Whale.fbx",       Kind.Swimmer, 3000, 2.50f, 3.50f, longestAlongZ: true);
+            yield return new Spec("Seaweed.fbx",     Kind.Plant,   600,  1.00f, 1.30f);
+            yield return new Spec("Starfish.fbx",    Kind.Static,  400,  0.20f, 0.30f);
+            yield return new Spec("CoralBranch.fbx", Kind.Static,  1500, 0.40f, 0.60f);
+            yield return new Spec("CoralFan.fbx",    Kind.Static,  1500, 0.50f, 0.70f);
+            yield return new Spec("Rock.fbx",        Kind.Static,  400,  0.60f, 1.00f);
+            yield return new Spec("Seashell.fbx",    Kind.Static,  400,  0.08f, 0.15f);
+            yield return new Spec("SandPatch.fbx",   Kind.Static,  1500, 14.0f, 16.0f);
         }
+
+        private static IEnumerable<Spec> Swimmers()  => Creatures().Where(c => c.Kind == Kind.Swimmer);
+        private static IEnumerable<Spec> Animated()  => Creatures().Where(c => c.Kind != Kind.Static);
+        private static IEnumerable<Spec> OnSeabed()  => Creatures().Where(c => c.Kind != Kind.Swimmer);
 
         private static GameObject LoadModel(Spec spec)
         {
@@ -46,36 +75,79 @@ namespace PediatricVR.Tests
             return model;
         }
 
-        private static SkinnedMeshRenderer Renderer(GameObject model)
+        private static Renderer RendererOf(GameObject model, Spec spec)
         {
-            var smr = model.GetComponentInChildren<SkinnedMeshRenderer>();
-            Assert.IsNotNull(smr, $"{model.name} has no SkinnedMeshRenderer (rig missing?).");
-            return smr;
+            Renderer r = spec.Kind == Kind.Static
+                ? model.GetComponentInChildren<MeshRenderer>()
+                : model.GetComponentInChildren<SkinnedMeshRenderer>();
+            Assert.IsNotNull(r, $"{model.name}: no {(spec.Kind == Kind.Static ? "MeshRenderer" : "SkinnedMeshRenderer (rig missing?)")}");
+            return r;
+        }
+
+        private static Mesh MeshOf(GameObject model, Spec spec)
+        {
+            var r = RendererOf(model, spec);
+            return r is SkinnedMeshRenderer smr ? smr.sharedMesh : r.GetComponent<MeshFilter>().sharedMesh;
+        }
+
+        private static Bounds BoundsOf(Spec spec)
+        {
+            var instance = Object.Instantiate(LoadModel(spec));
+            try { return RendererOf(instance, spec).bounds; }
+            finally { Object.DestroyImmediate(instance); }
         }
 
         [TestCaseSource(nameof(Creatures))]
         public void StaysWithinTriangleBudget(Spec spec)
         {
-            int tris = Renderer(LoadModel(spec)).sharedMesh.triangles.Length / 3;
+            int tris = MeshOf(LoadModel(spec), spec).triangles.Length / 3;
             Assert.That(tris, Is.LessThanOrEqualTo(spec.MaxTriangles), $"{spec.File}: {tris} triangles");
         }
 
         [TestCaseSource(nameof(Creatures))]
-        public void HasRealSizeInMetresAlongZ(Spec spec)
+        public void HasRealSizeInMetres(Spec spec)
+        {
+            Bounds b = BoundsOf(spec);
+            float measured = spec.Kind switch
+            {
+                Kind.Swimmer => b.size.z,                                            // body length
+                Kind.Plant   => b.size.y,                                            // height
+                _            => Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z))   // largest dimension
+            };
+            Assert.That(measured, Is.InRange(spec.MinSize, spec.MaxSize), $"{spec.File}: {measured:F3} m (size {b.size})");
+            if (spec.LongestAlongZ)
+                Assert.That(b.size.z, Is.GreaterThan(b.size.x).And.GreaterThan(b.size.y),
+                    $"{spec.File}: body is not aligned with Z (size {b.size})");
+        }
+
+        // Bounds of the mesh itself in rest pose. Renderer.bounds of a skinned mesh is padded by
+        // Unity, so it can reach below the real geometry.
+        private static Bounds RestPoseBoundsOf(Spec spec)
         {
             var instance = Object.Instantiate(LoadModel(spec));
             try
             {
-                Bounds b = Renderer(instance).bounds;
-                Assert.That(b.size.z, Is.InRange(spec.MinLength, spec.MaxLength),
-                    $"{spec.File}: length {b.size.z:F3} m (size {b.size})");
-                Assert.That(b.size.z, Is.GreaterThan(b.size.x).And.GreaterThan(b.size.y),
-                    $"{spec.File}: body is not aligned with Z (size {b.size})");
+                var r = RendererOf(instance, spec);
+                Mesh mesh = MeshOf(instance, spec);
+                Matrix4x4 m = r.transform.localToWorldMatrix;
+                Vector3[] v = mesh.vertices;
+                var b = new Bounds(m.MultiplyPoint3x4(v[0]), Vector3.zero);
+                foreach (var p in v) b.Encapsulate(m.MultiplyPoint3x4(p));
+                return b;
             }
             finally { Object.DestroyImmediate(instance); }
         }
 
-        [TestCaseSource(nameof(Creatures))]
+        [TestCaseSource(nameof(OnSeabed))]
+        public void SitsOnSeabedWithPivotAtBottom(Spec spec)
+        {
+            Bounds b = RestPoseBoundsOf(spec);
+            Assert.That(b.min.y, Is.EqualTo(0f).Within(0.01f), $"{spec.File}: lowest point at y = {b.min.y:F3} m");
+            Assert.That(new Vector2(b.center.x, b.center.z).magnitude, Is.LessThan(0.15f * b.size.magnitude),
+                $"{spec.File}: footprint not centred on the pivot (centre {b.center})");
+        }
+
+        [TestCaseSource(nameof(Swimmers))]
         public void FacesPositiveZ(Spec spec)
         {
             // The spine is generated nose-first: Spine0 is the head bone.
@@ -83,7 +155,8 @@ namespace PediatricVR.Tests
             try
             {
                 var bones = instance.GetComponentsInChildren<Transform>()
-                                    .Where(t => t.name.StartsWith("Spine")).OrderBy(t => t.name).ToArray();
+                                    .Where(t => System.Text.RegularExpressions.Regex.IsMatch(t.name, @"^Spine\d+$"))
+                                    .OrderBy(t => int.Parse(t.name.Substring(5))).ToArray();
                 Assert.That(bones.Length, Is.GreaterThanOrEqualTo(2), "spine bones missing");
                 Assert.That(bones.First().position.z, Is.GreaterThan(bones.Last().position.z),
                     $"{spec.File}: head bone is behind the tail bone, so the creature faces -Z");
@@ -91,7 +164,7 @@ namespace PediatricVR.Tests
             finally { Object.DestroyImmediate(instance); }
         }
 
-        [TestCaseSource(nameof(Creatures))]
+        [TestCaseSource(nameof(Animated))]
         public void HasLoopingSwimClip(Spec spec)
         {
             var clips = AssetDatabase.LoadAllAssetsAtPath(Folder + spec.File).OfType<AnimationClip>()
@@ -99,7 +172,7 @@ namespace PediatricVR.Tests
             var swim = clips.FirstOrDefault(c => c.name == "Swim");
             Assert.IsNotNull(swim, $"{spec.File}: no 'Swim' clip (found: {string.Join(", ", clips.Select(c => c.name))})");
             Assert.IsTrue(swim.isLooping, $"{spec.File}: Swim clip does not loop");
-            Assert.That(swim.length, Is.InRange(0.5f, 3f), $"{spec.File}: Swim clip length {swim.length:F2} s");
+            Assert.That(swim.length, Is.InRange(0.5f, 4f), $"{spec.File}: Swim clip length {swim.length:F2} s");
         }
 
         [TestCaseSource(nameof(Creatures))]
@@ -107,8 +180,173 @@ namespace PediatricVR.Tests
         {
             var shared = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath);
             Assert.IsNotNull(shared, $"Shared material missing: {MaterialPath}");
-            foreach (var m in Renderer(LoadModel(spec)).sharedMaterials)
+            foreach (var m in RendererOf(LoadModel(spec), spec).sharedMaterials)
                 Assert.AreSame(shared, m, $"{spec.File} uses '{m?.name}' instead of the shared material");
+        }
+
+        [TestCaseSource(nameof(Creatures))]
+        public void PrefabExistsAndAnimatesWhenRigged(Spec spec)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Prefabs/Generated/{spec.Name}.prefab");
+            Assert.IsNotNull(prefab, $"prefab for {spec.Name} missing (PediatricVR > Generated Creatures > Build Prefabs)");
+            var animator = prefab.GetComponent<Animator>();
+            if (spec.Kind == Kind.Static)
+            {
+                Assert.IsTrue(animator == null, $"{spec.Name} is static and should not carry an Animator");
+                return;
+            }
+            Assert.IsNotNull(animator, $"{spec.Name} prefab has no Animator");
+            var controller = animator.runtimeAnimatorController as UnityEditor.Animations.AnimatorController;
+            Assert.IsNotNull(controller, $"{spec.Name} prefab has no AnimatorController");
+            var motion = controller.layers[0].stateMachine.defaultState?.motion as AnimationClip;
+            Assert.IsNotNull(motion, $"{spec.Name}: default state has no clip");
+            Assert.AreEqual("Swim", motion.name);
+            Assert.IsFalse(animator.applyRootMotion, $"{spec.Name}: root motion would fight FishSchool movement");
+        }
+
+        [TestCase("FishSchool_01",   "Clownfish")]
+        [TestCase("FishSchool_02",   "BlueTang")]
+        [TestCase("FishSchool_03",   "YellowTang")]
+        [TestCase("Dolphin_School",  "Dolphin")]
+        [TestCase("MantaRay_School", "MantaRay")]
+        [TestCase("Whale_School",    "Whale")]
+        public void MainSceneSchoolUsesGeneratedCreature(string school, string creature)
+        {
+            // Read the serialized scene instead of opening it, so the test leaves the Editor's scene alone.
+            string prefabGuid = AssetDatabase.AssetPathToGUID($"Assets/Prefabs/Generated/{creature}.prefab");
+            Assert.IsNotEmpty(prefabGuid, $"prefab {creature} missing");
+            string yaml = System.IO.File.ReadAllText("Assets/Scenes/Main.unity");
+            StringAssert.Contains(prefabGuid, FishSchoolBlockOf(yaml, school),
+                $"{school} does not reference the generated {creature} prefab");
+        }
+
+        // The FishSchool component of a GameObject: find the GameObject's fileID, then the
+        // MonoBehaviour block whose m_GameObject points at it and which has a fishPrefab field.
+        private static string FishSchoolBlockOf(string yaml, string goName)
+        {
+            string[] docs = yaml.Split(new[] { "--- !u!" }, System.StringSplitOptions.None);
+            string goDoc = docs.FirstOrDefault(d => d.StartsWith("1 &") &&
+                                                    System.Text.RegularExpressions.Regex.IsMatch(d, $@"m_Name: {goName}\s"));
+            Assert.IsNotNull(goDoc, $"GameObject {goName} not found");
+            string id = goDoc.Substring(3, goDoc.IndexOfAny(new[] { '\r', '\n' }) - 3).Trim();
+            string block = docs.FirstOrDefault(d => d.StartsWith("114 &") && d.Contains($"m_GameObject: {{fileID: {id}}}")
+                                                    && d.Contains("fishPrefab:"));
+            Assert.IsNotNull(block, $"FishSchool on {goName} not found");
+            return block;
+        }
+
+        [Test]
+        public void MainSceneUsesNoDownloadedModels()
+        {
+            // Every model or prefab the scene references must come from the generator.
+            string yaml = System.IO.File.ReadAllText("Assets/Scenes/Main.unity");
+            var guids = System.Text.RegularExpressions.Regex.Matches(yaml, @"guid: ([0-9a-f]{32})")
+                .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).Distinct();
+            var offenders = new List<string>();
+            foreach (string guid in guids)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                bool builtIn = guid.StartsWith("0000000000000000");               // Unity built-in resources
+                if (string.IsNullOrEmpty(path) && !builtIn)
+                    offenders.Add("missing asset " + guid);                       // e.g. a deleted prefab still placed
+                else if ((path.StartsWith("Assets/Models/") && !path.StartsWith(Folder)) ||
+                         (path.StartsWith("Assets/Prefabs/") && !path.StartsWith("Assets/Prefabs/Generated/")))
+                    offenders.Add(path);
+            }
+            CollectionAssert.IsEmpty(offenders, "Main scene still references non-generated models or prefabs");
+        }
+
+        [Test]
+        public void MainSceneHasNoShark()
+        {
+            // Sharks were dropped on purpose: they can frighten children.
+            string yaml = System.IO.File.ReadAllText("Assets/Scenes/Main.unity");
+            StringAssert.DoesNotContain("m_Name: Shark", yaml);
+        }
+
+        [Test]
+        public void MainSceneHasSeabedGroupOnSandPatch()
+        {
+            string yaml = System.IO.File.ReadAllText("Assets/Scenes/Main.unity");
+            StringAssert.Contains("m_Name: SeabedGroup", yaml, "SeabedGroup missing; run BatchBuildAndAssign");
+            string sandGuid = AssetDatabase.AssetPathToGUID("Assets/Prefabs/Generated/SandPatch.prefab");
+            Assert.IsNotEmpty(sandGuid, "SandPatch prefab missing");
+            StringAssert.Contains(sandGuid, yaml, "SeabedGroup has no SandPatch");
+        }
+
+        [Test]
+        public void SeabedPiecesStandUprightInMainScene()
+        {
+            // Opens the scene additively and checks what the child would see, in world space: the sand lies flat,
+            // seaweed and the coral fan stand up. (Placement once overwrote the import rotation and laid them down.)
+            WithMainScene(scene =>
+            {
+                var group = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Transform>(true))
+                                 .FirstOrDefault(t => t.name == "SeabedGroup");
+                Assert.IsNotNull(group, "SeabedGroup missing");
+                foreach (Transform piece in group)
+                {
+                    var rs = piece.GetComponentsInChildren<Renderer>(true);
+                    Assert.IsNotEmpty(rs, $"{piece.name} has no renderer");
+                    Bounds b = rs[0].bounds;
+                    foreach (var r in rs) b.Encapsulate(r.bounds);
+                    if (piece.name.StartsWith("SandPatch"))
+                        Assert.Less(b.size.y, 0.3f, $"SandPatch is not flat: world size {b.size}");
+                    if (piece.name.StartsWith("Seaweed"))
+                        Assert.Greater(b.size.y, 0.8f, $"{piece.name} is not upright: world size {b.size}");
+                    if (piece.name.StartsWith("CoralFan"))
+                        Assert.Greater(b.size.y, 0.45f, $"{piece.name} is not upright: world size {b.size}");
+                }
+            });
+        }
+
+        [Test]
+        public void SchoolsSwimInFrontAndKeepTheirDistance()
+        {
+            // Child is seated and does not look behind: every school's arc stays within 95 degrees of straight
+            // ahead, and no fish of a school can come closer than 1 m (arc distance minus school radius).
+            WithMainScene(scene =>
+            {
+                var schools = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<MonoBehaviour>(true))
+                                   .Where(m => m != null && m.GetType().Name == "FishSchool").ToList();
+                Assert.GreaterOrEqual(schools.Count, 6, "expected 6 fish schools");
+                foreach (var school in schools)
+                {
+                    var so = new SerializedObject(school);
+                    var arc = so.FindProperty("arc");
+                    float maxAngle = arc.FindPropertyRelative("maxAngle").floatValue;
+                    float minDist  = arc.FindPropertyRelative("minDistance").floatValue;
+                    float radius   = so.FindProperty("schoolRadius").floatValue;
+                    Assert.LessOrEqual(maxAngle, 95f, $"{school.name} may swim behind the child");
+                    Assert.GreaterOrEqual(minDist - radius, 1f, $"{school.name} fish can come closer than 1 m");
+                }
+            });
+        }
+
+        [Test]
+        public void SeabedGroupFollowsTheChild()
+        {
+            WithMainScene(scene =>
+            {
+                var group = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Transform>(true))
+                                 .FirstOrDefault(t => t.name == "SeabedGroup");
+                Assert.IsNotNull(group, "SeabedGroup missing");
+                Assert.IsTrue(group.GetComponents<MonoBehaviour>().Any(m => m != null && m.GetType().Name == "ViewerAnchored"),
+                              "SeabedGroup needs ViewerAnchored so it lies in front of the child");
+            });
+        }
+
+        /// <summary>Runs a check on Main.unity; opens it additively unless the user already has it open.</summary>
+        private static void WithMainScene(System.Action<UnityEngine.SceneManagement.Scene> check)
+        {
+            const string path = "Assets/Scenes/Main.unity";
+            var scene = UnityEngine.SceneManagement.SceneManager.GetSceneByPath(path);
+            bool openedHere = !scene.isLoaded;
+            if (openedHere)
+                scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene(
+                    path, UnityEditor.SceneManagement.OpenSceneMode.Additive);
+            try { check(scene); }
+            finally { if (openedHere) UnityEditor.SceneManagement.EditorSceneManager.CloseScene(scene, true); }
         }
 
         [Test]

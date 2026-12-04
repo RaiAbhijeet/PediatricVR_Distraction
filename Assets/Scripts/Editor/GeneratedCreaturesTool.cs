@@ -19,6 +19,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
 
 namespace PediatricVR.EditorTools
 {
@@ -56,6 +57,289 @@ namespace PediatricVR.EditorTools
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
 
             Debug.Log($"[GeneratedModels] Shared material ready: {GeneratedModelPostprocessor.MaterialPath}");
+        }
+
+        // ── Prefabs and scene wiring ─────────────────────────────────────
+
+        public const string PrefabFolder     = "Assets/Prefabs/Generated/";
+        public const string ControllerFolder = "Assets/Animations/Generated/";
+        private const string MainScene       = "Assets/Scenes/Main.unity";
+
+        /// <summary>Which FishSchool in the Main scene uses which generated creature.</summary>
+        private static readonly (string school, string creature)[] SchoolAssignments =
+        {
+            ("FishSchool_01",   "Clownfish"),
+            ("FishSchool_02",   "BlueTang"),
+            ("FishSchool_03",   "YellowTang"),
+            ("Dolphin_School",  "Dolphin"),
+            ("MantaRay_School", "MantaRay"),
+            ("Whale_School",    "Whale"),
+        };
+
+        /// <summary>Where each school swims: an arc in front of the seated child (never behind), see ViewArc.
+        /// Heights are relative to the child's eyes; the sand top is at -1.48 m and schools are 0.4 x radius tall.</summary>
+        private static readonly (string school, float radius, ArcSettings arc)[] SchoolArcs =
+        {
+            ("FishSchool_01",   1.2f, Arc( 95f,  2.8f,  5.0f, -0.80f, 0.50f, 25f, 40f)),
+            ("FishSchool_02",   1.4f, Arc( 95f,  3.5f,  6.5f, -0.50f, 0.90f, 25f, 40f)),
+            ("FishSchool_03",   1.4f, Arc( 95f,  4.0f,  7.0f, -0.70f, 0.40f, 25f, 40f)),
+            ("Dolphin_School",  2.0f, Arc( 90f,  5.5f,  9.0f, -0.20f, 1.30f, 20f, 35f)),
+            ("MantaRay_School", 2.5f, Arc( 90f,  5.5f,  9.0f,  0.40f, 1.60f, 20f, 35f)),
+            ("Whale_School",    1.0f, Arc( 80f, 10.0f, 14.0f,  0.00f, 1.60f, 15f, 25f)),
+        };
+
+        private static ArcSettings Arc(float maxAngle, float minD, float maxD, float minH, float maxH, float minStep, float maxStep) =>
+            new ArcSettings { maxAngle = maxAngle, minDistance = minD, maxDistance = maxD,
+                              minHeight = minH, maxHeight = maxH, minStep = minStep, maxStep = maxStep };
+
+        /// <summary>Old scene objects with downloaded models; removed by AssignSchools (shark: too scary for children).</summary>
+        private static readonly string[] RetiredSceneObjects = { "Shark_School", "Iceberg_01", "AlienEggs_01" };
+
+        /// <summary>The seabed group: a 15 m sand patch with reef props, under UnderWaterRoot/EnvironmentProps.
+        /// At session start ViewerAnchored moves it to SeabedOffset in front of the child (eyes = origin).
+        /// In the Editor it sits at the same offset from the camera rig (eye-level origin, rig at (1.38, 0, 1.43)).</summary>
+        public const string SeabedGroupName = "SeabedGroup";
+        private static readonly Vector3 SeabedOffset = new Vector3(0f, -1.6f, 3.5f);
+        private static readonly Vector3 EditorRigPosition = new Vector3(1.38f, 0f, 1.43f);
+        private const float SandPlateauTop = 0.10f;      // sand_patch.py plateau (0.12 m) minus 2 cm so props sink in
+        // Props stay within 5.2 m of the patch centre (plateau radius is 5.3-6.4 m) and in front of the child,
+        // who sits 3.5 m behind the centre: nothing is placed where they would have to turn around to see it.
+
+        private static readonly (string model, float x, float z, float yaw, float scale)[] SeabedProps =
+        {
+            // back row (away from the child): tall pieces
+            ("CoralFan",     0.2f,  1.5f,   0f, 1.0f),
+            ("Seaweed",     -0.4f,  1.6f,  30f, 1.0f),
+            ("Seaweed",      1.5f,  0.4f, 110f, 0.85f),
+            ("Seaweed",     -1.5f, -0.3f, 200f, 0.9f),
+            ("CoralBranch", -0.8f,  1.0f,  40f, 1.0f),
+            ("CoralBranch",  0.9f,  1.0f, 160f, 0.8f),
+            ("Rock",        -1.2f,  0.4f,  20f, 1.0f),
+            ("Rock",         1.2f, -0.8f, 140f, 0.7f),
+            // front row (towards the child): small pieces
+            ("Starfish",     0.3f, -0.7f,  15f, 1.0f),
+            ("Starfish",    -0.8f, -1.1f,  80f, 0.8f),
+            ("Seashell",     0.8f, -0.2f,  60f, 1.0f),
+            ("Seashell",    -0.3f, -0.3f, 250f, 1.0f),
+            // outer area of the 15 m patch: bigger pieces further away, small ones near the child
+            ("Rock",        -4.5f,  2.5f,  70f, 1.6f),
+            ("Rock",         4.9f,  1.4f, 200f, 1.3f),
+            ("Rock",        -2.8f, -1.8f, 300f, 1.0f),
+            ("Rock",         3.2f, -1.5f,  10f, 0.8f),
+            ("CoralBranch", -3.4f,  3.6f,  15f, 1.2f),
+            ("CoralBranch",  2.6f,  3.2f, 250f, 1.0f),
+            ("CoralBranch", -5.0f,  0.2f, 120f, 0.9f),
+            ("CoralFan",     3.5f,  3.6f, -30f, 1.3f),
+            ("CoralFan",    -1.8f,  4.8f,  20f, 1.1f),
+            ("Seaweed",     -4.0f,  1.6f,  50f, 1.2f),
+            ("Seaweed",      4.4f,  2.4f, 170f, 1.0f),
+            ("Seaweed",      0.6f,  5.0f, 280f, 1.1f),
+            ("Seaweed",     -2.6f,  2.6f,  90f, 0.9f),
+            ("Seaweed",      5.0f, -0.6f, 330f, 1.0f),
+            ("Starfish",    -1.6f, -2.2f, 200f, 1.0f),
+            ("Starfish",     2.0f, -2.4f, 120f, 1.2f),
+            ("Seashell",     1.0f, -2.0f,  30f, 1.0f),
+            ("Seashell",    -2.4f, -1.0f, 160f, 1.0f),
+        };
+
+        /// <summary>The Profile B guided creature gets this generated model as its only child.</summary>
+        private const string GuidedCreatureName  = "GuidedCreature";
+        private const string GuidedCreatureModel = "SeaTurtle";
+
+        [MenuItem("PediatricVR/Generated Creatures/Build Prefabs", false, 32)]
+        public static void BuildPrefabs()
+        {
+            Directory.CreateDirectory(PrefabFolder);
+            Directory.CreateDirectory(ControllerFolder);
+            AssetDatabase.Refresh();
+
+            foreach (string path in GeneratedModelPostprocessor.GeneratedModelPaths())
+            {
+                var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                var clip  = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
+                                         .FirstOrDefault(c => c.name == GeneratedModelPostprocessor.SwimClipName);
+
+                var instance = (GameObject)PrefabUtility.InstantiatePrefab(model);
+                try
+                {
+                    // Only rigged models animate; a static piece keeps no Animator even if a clip slipped in.
+                    bool rigged = instance.GetComponentInChildren<SkinnedMeshRenderer>() != null;
+                    if (clip != null && rigged)
+                    {
+                        string controllerPath = ControllerFolder + model.name + "_Swim.controller";
+                        var controller = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(controllerPath)
+                                         ?? UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(controllerPath);
+                        var sm = controller.layers[0].stateMachine;
+                        var state = sm.states.Select(s => s.state).FirstOrDefault(s => s.name == "Swim")
+                                    ?? sm.AddState("Swim");
+                        state.motion = clip;
+                        sm.defaultState = state;
+                        EditorUtility.SetDirty(controller);
+
+                        // No "??" here: a missing Unity component is a fake null that "??" doesn't catch.
+                        var animator = instance.GetComponent<Animator>();
+                        if (animator == null) animator = instance.AddComponent<Animator>();
+                        animator.runtimeAnimatorController = controller;
+                        animator.applyRootMotion = false;
+                        animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+                    }
+
+                    PrefabUtility.SaveAsPrefabAsset(instance, PrefabFolder + model.name + ".prefab");
+                }
+                finally { UnityEngine.Object.DestroyImmediate(instance); }
+            }
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[GeneratedModels] Prefabs built in {PrefabFolder}");
+        }
+
+        [MenuItem("PediatricVR/Generated Creatures/Assign To Main Scene Schools", false, 33)]
+        public static void AssignSchools()
+        {
+            // In the Editor, don't throw away unsaved scene edits when Main.unity is reopened.
+            if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            var scene = EditorSceneManager.OpenScene(MainScene, OpenSceneMode.Single);
+            var schools = UnityEngine.Object.FindObjectsByType<FishSchool>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (var (schoolName, creature) in SchoolAssignments)
+            {
+                var school = schools.FirstOrDefault(s => s.name == schoolName)
+                             ?? throw new InvalidOperationException($"FishSchool '{schoolName}' not found in {MainScene}");
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabFolder + creature + ".prefab");
+                if (prefab == null)
+                {
+                    Debug.LogWarning($"[GeneratedModels] {schoolName}: prefab {creature} not built yet, school left unchanged.");
+                    continue;
+                }
+                var so = new SerializedObject(school);
+                so.FindProperty("fishPrefab").objectReferenceValue = prefab;
+                ApplyArc(so, schoolName);
+                so.ApplyModifiedPropertiesWithoutUndo();
+                Debug.Log($"PVR|assign|{schoolName} -> {creature}");
+            }
+            ReplaceGuidedCreatureModel();
+            RemoveRetiredObjects();
+            BuildSeabedGroup();
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+        }
+
+        private static void ApplyArc(SerializedObject so, string schoolName)
+        {
+            var entry = SchoolArcs.FirstOrDefault(a => a.school == schoolName);
+            if (entry.school == null) return;
+            so.FindProperty("schoolRadius").floatValue = entry.radius;
+            var arc = so.FindProperty("arc");
+            arc.FindPropertyRelative("maxAngle").floatValue    = entry.arc.maxAngle;
+            arc.FindPropertyRelative("minDistance").floatValue = entry.arc.minDistance;
+            arc.FindPropertyRelative("maxDistance").floatValue = entry.arc.maxDistance;
+            arc.FindPropertyRelative("minHeight").floatValue   = entry.arc.minHeight;
+            arc.FindPropertyRelative("maxHeight").floatValue   = entry.arc.maxHeight;
+            arc.FindPropertyRelative("minStep").floatValue     = entry.arc.minStep;
+            arc.FindPropertyRelative("maxStep").floatValue     = entry.arc.maxStep;
+        }
+
+        // GuidedCreature (Transform + HeadOrientationInput) keeps its components; only the visual
+        // child is swapped, so the references from AgeProfileManager and HeadOrientationInput stay valid.
+        private static void ReplaceGuidedCreatureModel()
+        {
+            var guided = UnityEngine.Object.FindObjectsByType<HeadOrientationInput>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+                                     .Select(h => h.gameObject).FirstOrDefault(g => g.name == GuidedCreatureName)
+                         ?? throw new InvalidOperationException($"{GuidedCreatureName} not found in {MainScene}");
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabFolder + GuidedCreatureModel + ".prefab");
+            if (prefab == null)
+            {
+                Debug.LogWarning($"[GeneratedModels] {GuidedCreatureModel} prefab not built yet, guided creature left unchanged.");
+                return;
+            }
+            for (int i = guided.transform.childCount - 1; i >= 0; i--)
+                UnityEngine.Object.DestroyImmediate(guided.transform.GetChild(i).gameObject);
+
+            var model = (GameObject)PrefabUtility.InstantiatePrefab(prefab, guided.transform);
+            model.transform.localPosition = Vector3.zero;
+            model.transform.localRotation = prefab.transform.localRotation;   // keep the import rotation (see Place)
+            model.transform.localScale    = prefab.transform.localScale;
+            // Turtle path: 3 m in front, a little below eye height (see HeadOrientationInput).
+            var steer = new SerializedObject(guided.GetComponent<HeadOrientationInput>());
+            steer.FindProperty("creatureLeadDistance").floatValue = 3f;
+            steer.FindProperty("creatureHeight").floatValue       = -0.3f;
+            steer.ApplyModifiedPropertiesWithoutUndo();
+            Debug.Log($"PVR|assign|{GuidedCreatureName} -> {GuidedCreatureModel}");
+        }
+
+        private static void RemoveRetiredObjects()
+        {
+            var controller = UnityEngine.Object.FindFirstObjectByType<UnderwaterController>(FindObjectsInactive.Include);
+            foreach (string objectName in RetiredSceneObjects)
+            {
+                var go = SceneManager.GetActiveScene().GetRootGameObjects()
+                                     .SelectMany(r => r.GetComponentsInChildren<Transform>(true))
+                                     .Select(t => t.gameObject).FirstOrDefault(g => g.name == objectName);
+                if (go == null) continue;
+                UnityEngine.Object.DestroyImmediate(go);
+                Debug.Log($"PVR|remove|{objectName}");
+            }
+            if (controller == null) return;
+
+            // Drop list entries that pointed at a removed school (they are now missing references).
+            var so = new SerializedObject(controller);
+            var list = so.FindProperty("fishSchools");
+            for (int i = list.arraySize - 1; i >= 0; i--)
+                if (list.GetArrayElementAtIndex(i).objectReferenceValue == null)
+                    list.DeleteArrayElementAtIndex(i);
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void BuildSeabedGroup()
+        {
+            var props = SceneManager.GetActiveScene().GetRootGameObjects()
+                                    .SelectMany(r => r.GetComponentsInChildren<Transform>(true))
+                                    .FirstOrDefault(t => t.name == "EnvironmentProps")
+                        ?? throw new InvalidOperationException($"EnvironmentProps not found in {MainScene}");
+            var old = props.Find(SeabedGroupName);
+            if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
+
+            var group = new GameObject(SeabedGroupName).transform;
+            group.SetParent(props, false);
+            group.position = EditorRigPosition + SeabedOffset;
+            var anchor = new SerializedObject(group.gameObject.AddComponent<ViewerAnchored>());
+            anchor.FindProperty("offset").vector3Value = SeabedOffset;
+            anchor.ApplyModifiedPropertiesWithoutUndo();
+
+            if (!Place("SandPatch", group, Vector3.zero, 0f, 1f)) return;
+            foreach (var (model, x, z, yaw, scale) in SeabedProps)
+                Place(model, group, new Vector3(x, SandPlateauTop, z), yaw, scale);
+            Debug.Log($"PVR|assign|{SeabedGroupName} -> SandPatch + {SeabedProps.Length} props");
+        }
+
+        private static bool Place(string model, Transform parent, Vector3 localPos, float yaw, float scale)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabFolder + model + ".prefab");
+            if (prefab == null)
+            {
+                Debug.LogWarning($"[GeneratedModels] {model} prefab not built yet, not placed.");
+                return false;
+            }
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+            go.transform.localPosition = localPos;
+            // Keep the prefab's own root rotation and scale: a single-mesh FBX carries the axis conversion
+            // (-90 degrees around X) on its root, and overwriting it lays the piece on its side.
+            go.transform.localRotation = Quaternion.Euler(0f, yaw, 0f) * prefab.transform.localRotation;
+            go.transform.localScale    = prefab.transform.localScale * scale;
+            return true;
+        }
+
+        public static void BatchBuildAndAssign()
+        {
+            try
+            {
+                EnsureMaterial();
+                BuildPrefabs();
+                AssignSchools();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[GeneratedModels] Batch build/assign failed: {ex}");
+                EditorApplication.Exit(1);
+            }
         }
 
         public static void BatchSetupAndPreview()
@@ -102,14 +386,17 @@ namespace PediatricVR.EditorTools
                 var clip = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
                                         .FirstOrDefault(c => c.name == GeneratedModelPostprocessor.SwimClipName);
                 var smr = instance.GetComponentInChildren<SkinnedMeshRenderer>();
-                int tris = smr != null ? smr.sharedMesh.triangles.Length / 3 : 0;
+                var mf  = instance.GetComponentInChildren<MeshFilter>();
+                Mesh mesh = smr != null ? smr.sharedMesh : mf != null ? mf.sharedMesh : null;
+                Renderer rend = smr != null ? smr : instance.GetComponentInChildren<MeshRenderer>();
+                int tris = mesh != null ? mesh.triangles.Length / 3 : 0;
 
                 if (clip != null) clip.SampleAnimation(instance, 0f);
                 Bounds b = WorldBounds(instance);
                 float d = b.size.magnitude * 2.4f;
                 Debug.Log($"PVR|{model.name}|tris={tris}|size={b.size.x:F3}x{b.size.y:F3}x{b.size.z:F3}" +
                           $"|clip={(clip != null ? $"{clip.name} {clip.length:F2}s loop={clip.isLooping}" : "none")}" +
-                          $"|material={(smr != null ? smr.sharedMaterial?.name : "none")}");
+                          $"|material={(rend != null ? rend.sharedMaterial?.name : "none")}");
 
                 var tiles = new Texture2D[6];
                 tiles[0] = Shot(cam, b.center + Vector3.right * d, b.center, Vector3.up);
