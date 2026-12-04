@@ -1,18 +1,28 @@
 # Handoff — current state of the work
 
 Read this first when you pick up the project. It says where the work stands and what comes next; how things work
-is in [DEPLOYMENT_GUIDE.md](../DEPLOYMENT_GUIDE.md) and the decisions are in [FEATURE-PLAN.md](../FEATURE-PLAN.md).
+is in [DEPLOYMENT_GUIDE.md](../DEPLOYMENT_GUIDE.md); the agreed decisions are listed below.
 Update this page at the end of each working session.
 
-**Last session:** 2026-12-04. Everything below was tested on the Quest 3S by the user and committed.
+**Last session:** 2026-12-04. Everything below was tested on the Quest 3S by the user, committed and merged.
 
 ## Branches
-- `main` — last merged state (before the generated creatures). Nothing from the branches below is merged yet.
-- `feature/generated-creatures` — step 1: own low-poly creatures from Blender scripts, seabed group, creatures
-  stay in front of the seated child. Quest-tested.
-- `feature/creature-greetings` — step 2, **stacked on step 1** (contains all of it). This is the branch to work on.
-- Merge order when the user says "merge": step 1 branch into `main`, then step 2. Delete `FEATURE-PLAN.md` in a
-  commit before the merge into `main`. Nothing is pushed; push only when the user asks.
+- `main` — contains step 1 (`feature/generated-creatures`: own low-poly creatures from Blender scripts, seabed
+  group, creatures stay in front of the seated child) and step 2 (`feature/creature-greetings`, stacked on step 1),
+  merged locally on 2026-12-04. **Not pushed yet**: push only when the user asks.
+- Start each new feature on its own branch from `main`.
+
+## Agreed decisions (user, 2026-12-04)
+- Style: smooth, rounded low-poly creatures made by Blender scripts, one shared palette texture and material;
+  triangle budgets: school fish ≤ 900, turtle/dolphin/ray/whale ≤ 3,000, seabed pieces ≤ 1,500 (rocks/shells ≤ 400).
+- No shark (it can frighten children); a friendly cartoon whale instead. All downloaded models and template
+  leftovers are deleted.
+- The child is seated and does not look behind: every creature stays on arcs in front (at most 95° to the side).
+  Seabed: 15 m sand patch, 1.6 m below eye level.
+- No pairing PIN for the nurse connection.
+- Greetings in both profiles after 1 s of looking; visit circle with a smile on every pass.
+- Profile B turtle roams freely (no head steering); hand petting is always on in Profile B (no nurse toggle) and is
+  the only exception to the 1 m creature distance (0.6 m, only when the child holds out a hand).
 
 ## What the app does now (as of step 2)
 - Reef fish, dolphins, mantas and a friendly whale swim on arcs in front of the child (never behind), on a 15 m
