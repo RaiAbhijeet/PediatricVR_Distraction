@@ -22,7 +22,33 @@ PALETTE = {
     "black":  (0.03, 0.03, 0.04),
     "eye":    (0.02, 0.02, 0.03),
     "shine":  (1.00, 1.00, 1.00),
+    # fish
+    "blue":         (0.08, 0.35, 0.85),
+    "navy":         (0.03, 0.08, 0.25),
+    "yellow":       (1.00, 0.82, 0.10),
+    "belly":        (0.90, 0.92, 0.88),
+    "grey":         (0.55, 0.62, 0.68),
+    "grey_dark":    (0.30, 0.36, 0.42),
+    "manta_top":    (0.18, 0.22, 0.32),
+    # turtle
+    "shell_green":  (0.35, 0.42, 0.18),
+    "shell_dark":   (0.22, 0.28, 0.12),
+    "turtle_skin":  (0.55, 0.62, 0.35),
+    # environment
+    "coral_pink":   (1.00, 0.45, 0.55),
+    "coral_purple": (0.62, 0.35, 0.85),
+    "seaweed":      (0.15, 0.55, 0.25),
+    "seaweed_light": (0.35, 0.72, 0.30),
+    "sand":         (0.86, 0.78, 0.58),
+    "rock":         (0.42, 0.44, 0.48),
+    "rock_dark":    (0.30, 0.32, 0.36),
+    "star_orange":  (1.00, 0.55, 0.25),
+    "star_red":     (0.90, 0.30, 0.25),
+    "shell_cream":  (0.98, 0.90, 0.78),
+    "shell_pink":   (0.95, 0.70, 0.65),
 }
+# Add new colours at the END only, and regenerate every creature afterwards
+# (swatch UVs depend on the palette length): tools/blender/build_creatures.ps1
 PALETTE_NAMES = list(PALETTE)
 SWATCH_PX = 4                     # pixels per swatch (point-filtered in Unity)
 MATERIAL_NAME = "PediatricVR_Creatures"
@@ -75,6 +101,36 @@ class MeshBuilder:
         for f in {f for v in ret["verts"] for f in v.link_faces}:
             self.paint(f, colour)
             f.smooth = True
+
+    def loft(self, sections, seg, colour_fn, cap_front=None, cap_back=None, smooth=True):
+        """Rings of `seg` vertices along X; returns the rings.
+
+        sections: list of (x, half_width, half_height, z_offset), back to front (increasing x).
+        colour_fn(i, s): palette name for the quad between section i and i+1 at segment s
+                         (s = 0 is the right side, counting up over the top).
+        cap_front / cap_back: palette name to close that end with a fan (None = open).
+        """
+        rings = []
+        for x, hw, hh, z in sections:
+            rings.append([self.bm.verts.new(Vector((x, math.cos(2 * math.pi * k / seg) * hw,
+                                                    z + math.sin(2 * math.pi * k / seg) * hh)))
+                          for k in range(seg)])
+        for i in range(len(rings) - 1):
+            for k in range(seg):
+                n = (k + 1) % seg
+                self.face((rings[i][k], rings[i][n], rings[i + 1][n], rings[i + 1][k]),
+                          colour_fn(i, k), smooth=smooth)
+        if cap_front:
+            x, _, _, z = sections[-1]
+            tip = self.bm.verts.new(Vector((x + 1e-4, 0, z)))
+            for k in range(seg):
+                self.face((rings[-1][k], rings[-1][(k + 1) % seg], tip), cap_front, smooth=smooth)
+        if cap_back:
+            x, _, _, z = sections[0]
+            tip = self.bm.verts.new(Vector((x - 1e-4, 0, z)))
+            for k in range(seg):
+                self.face((rings[0][(k + 1) % seg], rings[0][k], tip), cap_back, smooth=smooth)
+        return rings
 
     def rotate_nose_to_plus_y(self):
         """Geometry is easiest to write with the nose on +X; turn it to Blender +Y."""
@@ -137,12 +193,15 @@ def triangle_count(obj):
 
 # ── Swim rig ─────────────────────────────────────────────────────────────
 
-def add_swim_rig(obj, joints_y, amplitudes_deg, phase_step=0.7, seconds=1.0, fps=24, name="Swim"):
+def add_swim_rig(obj, joints_y, amplitudes_deg, phase_step=0.7, seconds=1.0, fps=24, name="Swim", axis="Z"):
     """Bone chain along the body (Y axis) with a looping side-to-side wave.
 
     joints_y: y positions of the bone heads/tails, nose first (len = bones + 1); works in
               either direction along Y.
-    amplitudes_deg: yaw amplitude per bone; small at the head, large at the tail.
+    amplitudes_deg: amplitude per bone; small at the head, large at the tail.
+    axis: "Z" = side-to-side (fish), "X" = up-and-down (dolphin, whale).
+    Bones are named Spine0 (head) .. SpineN (tail); the Unity facing test relies on that.
+    Returns the armature; extra bones (flippers, wings) can be added by the creature script.
     """
     arm_data = bpy.data.armatures.new(obj.name + "_Rig")
     arm = bpy.data.objects.new(obj.name + "_Rig", arm_data)
@@ -198,7 +257,7 @@ def add_swim_rig(obj, joints_y, amplitudes_deg, phase_step=0.7, seconds=1.0, fps
         pb.rotation_mode = "XYZ"
         for f in range(0, frames + 1, 2):
             ang = math.radians(amplitudes_deg[i]) * math.sin(2 * math.pi * f / frames - phase_step * i)
-            pb.rotation_euler = (0.0, 0.0, ang)
+            pb.rotation_euler = (ang, 0.0, 0.0) if axis == "X" else (0.0, 0.0, ang)
             pb.keyframe_insert("rotation_euler", frame=f)
     return arm
 
