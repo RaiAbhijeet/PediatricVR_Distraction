@@ -59,6 +59,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: a4d1436ddc1affa46a16d844e3d53fb4, type: 3}
       insertIndex: -1
       addedObject: {fileID: 5094178160984507112}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: a4d1436ddc1affa46a16d844e3d53fb4, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 3485440585986398591}
   m_SourcePrefab: {fileID: 100100000, guid: a4d1436ddc1affa46a16d844e3d53fb4, type: 3}
 --- !u!1 &7344228953164561755 stripped
 GameObject:
@@ -87,3 +90,17 @@ Animator:
   m_AllowConstantClipSamplingOptimization: 1
   m_KeepAnimatorStateOnDisable: 0
   m_WriteDefaultValuesOnDisable: 0
+--- !u!114 &3485440585986398591
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7344228953164561755}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 24f6aa2d22e88c94fac2211f1e37b990, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PediatricVR.Greeter
+  style: 2
+  bubbles: 6

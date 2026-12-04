@@ -17,9 +17,16 @@ right size in metres, faces +Z in Unity and comes with a looping swim animation.
   corals, seaweed, starfish and shells, 1.6 m below eye level, about 3 m ahead (user decision, 2026-12-04).
 - After the first Quest test (user, 2026-12-04): the seabed is 3x bigger (15 m sand patch, 30 props); all creatures
   stay in front of the seated child (arc of at most 95 degrees, crossing in front again and again, never behind);
-  the guided turtle follows the child's gaze, swims side-on and turns to face the child when it arrives.
+  the guided turtle follows the child's gaze (replaced after the second Quest test, see below).
 - All downloaded models, their prefabs, controllers and setup tools (`FishSetupTool`, `ModelSetupTool`) and the
   Unity template leftovers (SampleScene, Readme, TutorialInfo, CubeMaterial) are deleted (user decision, 2026-12-04).
+
+- Step 2, creature greetings (branch `feature/creature-greetings`, stacked on this one; user decisions 2026-12-04):
+  looking at a creature for 1 s makes it wink, do its own move, blow bubbles and play a soft chime (both
+  profiles). After the second Quest test: the turtle roams freely like the schools (head steering removed);
+  every school swims a visit circle in front of the child on every pass and smiles when it swims towards them;
+  smile lines on the fish and turtle models; in Profile B the child can pet the turtle with a held-out hand
+  (always on, no nurse toggle). Hand petting is the only exception to the 1 m creature distance (0.6 m, child-led).
 
 ## Intended changes
 1. `tools/blender/` — generator scripts (shared helpers + one script per creature) and a runner script.
@@ -33,6 +40,9 @@ right size in metres, faces +Z in Unity and comes with a looping swim animation.
    seaweed, starfish, shell); `GeneratedCreaturesTool.BatchBuildAndAssign` wires them into `Main.unity`.
 7. Done: old models, prefabs, controllers, setup tools and template files removed; scene tests guard against
    downloaded models, missing prefabs and a shark coming back.
+8. Done (step 2): eye bones and smile lines in the generator; `Greeter`, `GazeTarget`, `GazeGreetings`,
+   `HandPetting`; pure logic in `Assets/Scripts/Motion` (`GazeDwell`, `ChimeSynth`, `VisitLoop`, `HandOffer`)
+   with EditMode tests. Quest-tested by the user on 2026-12-04.
 
 ## Triangle budgets
 | Creature | Budget |

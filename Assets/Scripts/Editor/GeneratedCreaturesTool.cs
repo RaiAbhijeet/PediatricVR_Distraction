@@ -77,20 +77,31 @@ namespace PediatricVR.EditorTools
         };
 
         /// <summary>Where each school swims: an arc in front of the seated child (never behind), see ViewArc.
-        /// Heights are relative to the child's eyes; the sand top is at -1.48 m and schools are 0.4 x radius tall.</summary>
-        private static readonly (string school, float radius, ArcSettings arc)[] SchoolArcs =
+        /// Heights are relative to the child's eyes; the sand top is at -1.48 m and schools are 0.4 x radius tall.
+        /// Visit = radius of the circle each school swims in front of the child on every pass (VisitLoop).</summary>
+        private static readonly (string school, float radius, float visit, ArcSettings arc)[] SchoolArcs =
         {
-            ("FishSchool_01",   1.2f, Arc( 95f,  2.8f,  5.0f, -0.80f, 0.50f, 25f, 40f)),
-            ("FishSchool_02",   1.4f, Arc( 95f,  3.5f,  6.5f, -0.50f, 0.90f, 25f, 40f)),
-            ("FishSchool_03",   1.4f, Arc( 95f,  4.0f,  7.0f, -0.70f, 0.40f, 25f, 40f)),
-            ("Dolphin_School",  2.0f, Arc( 90f,  5.5f,  9.0f, -0.20f, 1.30f, 20f, 35f)),
-            ("MantaRay_School", 2.5f, Arc( 90f,  5.5f,  9.0f,  0.40f, 1.60f, 20f, 35f)),
-            ("Whale_School",    1.0f, Arc( 80f, 10.0f, 14.0f,  0.00f, 1.60f, 15f, 25f)),
+            ("FishSchool_01",   1.2f, 1.2f, Arc( 95f,  2.8f,  5.0f, -0.80f, 0.50f, 25f, 40f)),
+            ("FishSchool_02",   1.4f, 1.2f, Arc( 95f,  3.5f,  6.5f, -0.50f, 0.90f, 25f, 40f)),
+            ("FishSchool_03",   1.4f, 1.2f, Arc( 95f,  4.0f,  7.0f, -0.70f, 0.40f, 25f, 40f)),
+            ("Dolphin_School",  2.0f, 2.5f, Arc( 90f,  5.5f,  9.0f, -0.20f, 1.30f, 20f, 35f)),
+            ("MantaRay_School", 2.5f, 2.5f, Arc( 90f,  5.5f,  9.0f,  0.40f, 1.60f, 20f, 35f)),
+            ("Whale_School",    1.0f, 3.0f, Arc( 80f, 10.0f, 14.0f,  0.00f, 1.60f, 15f, 25f)),
+            // Profile B turtle (GuidedCreature): one animal, closer and lower, roams like the schools.
+            (GuidedCreatureName, 0f, 0.9f, Arc( 80f,  2.5f,  4.5f, -0.60f, 0.20f, 20f, 35f)),
         };
 
         private static ArcSettings Arc(float maxAngle, float minD, float maxD, float minH, float maxH, float minStep, float maxStep) =>
             new ArcSettings { maxAngle = maxAngle, minDistance = minD, maxDistance = maxD,
                               minHeight = minH, maxHeight = maxH, minStep = minStep, maxStep = maxStep };
+
+        /// <summary>How each animal greets the child (Greeter). Models not listed (plants, seabed) don't greet.</summary>
+        private static readonly (string model, GreetStyle style)[] GreetStyles =
+        {
+            ("Clownfish", GreetStyle.Wiggle), ("BlueTang", GreetStyle.Wiggle), ("YellowTang", GreetStyle.Wiggle),
+            ("SeaTurtle", GreetStyle.FlipperWave), ("Dolphin", GreetStyle.Spin),
+            ("MantaRay", GreetStyle.WingFlap), ("Whale", GreetStyle.Nod),
+        };
 
         /// <summary>Old scene objects with downloaded models; removed by AssignSchools (shark: too scary for children).</summary>
         private static readonly string[] RetiredSceneObjects = { "Shark_School", "Iceberg_01", "AlienEggs_01" };
@@ -184,6 +195,14 @@ namespace PediatricVR.EditorTools
                         animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
                     }
 
+                    var greet = GreetStyles.FirstOrDefault(g => g.model == model.name);
+                    if (rigged && greet.model != null)
+                    {
+                        var greeter = new SerializedObject(instance.AddComponent<Greeter>());
+                        greeter.FindProperty("style").enumValueIndex = (int)greet.style;
+                        greeter.ApplyModifiedPropertiesWithoutUndo();
+                    }
+
                     PrefabUtility.SaveAsPrefabAsset(instance, PrefabFolder + model.name + ".prefab");
                 }
                 finally { UnityEngine.Object.DestroyImmediate(instance); }
@@ -218,6 +237,7 @@ namespace PediatricVR.EditorTools
             ReplaceGuidedCreatureModel();
             RemoveRetiredObjects();
             BuildSeabedGroup();
+            SetUpGreetings();
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
         }
@@ -227,6 +247,7 @@ namespace PediatricVR.EditorTools
             var entry = SchoolArcs.FirstOrDefault(a => a.school == schoolName);
             if (entry.school == null) return;
             so.FindProperty("schoolRadius").floatValue = entry.radius;
+            so.FindProperty("visitRadius").floatValue  = entry.visit;
             var arc = so.FindProperty("arc");
             arc.FindPropertyRelative("maxAngle").floatValue    = entry.arc.maxAngle;
             arc.FindPropertyRelative("minDistance").floatValue = entry.arc.minDistance;
@@ -237,12 +258,13 @@ namespace PediatricVR.EditorTools
             arc.FindPropertyRelative("maxStep").floatValue     = entry.arc.maxStep;
         }
 
-        // GuidedCreature (Transform + HeadOrientationInput) keeps its components; only the visual
-        // child is swapped, so the references from AgeProfileManager and HeadOrientationInput stay valid.
+        /// <summary>The Profile B turtle: GuidedCreature becomes a one-animal FishSchool (it roams and visits like the
+        /// schools) with HandPetting. AgeProfileManager keeps its reference to the GameObject.</summary>
         private static void ReplaceGuidedCreatureModel()
         {
-            var guided = UnityEngine.Object.FindObjectsByType<HeadOrientationInput>(FindObjectsInactive.Include, FindObjectsSortMode.None)
-                                     .Select(h => h.gameObject).FirstOrDefault(g => g.name == GuidedCreatureName)
+            var guided = SceneManager.GetActiveScene().GetRootGameObjects()
+                                     .SelectMany(r => r.GetComponentsInChildren<Transform>(true))
+                                     .Select(t => t.gameObject).FirstOrDefault(g => g.name == GuidedCreatureName)
                          ?? throw new InvalidOperationException($"{GuidedCreatureName} not found in {MainScene}");
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabFolder + GuidedCreatureModel + ".prefab");
             if (prefab == null)
@@ -250,19 +272,56 @@ namespace PediatricVR.EditorTools
                 Debug.LogWarning($"[GeneratedModels] {GuidedCreatureModel} prefab not built yet, guided creature left unchanged.");
                 return;
             }
+            // The old head-steering script was deleted; drop its missing-script component and the placed model
+            // (FishSchool spawns the turtle itself).
+            GameObjectUtility.RemoveMonoBehavioursWithMissingScript(guided);
             for (int i = guided.transform.childCount - 1; i >= 0; i--)
                 UnityEngine.Object.DestroyImmediate(guided.transform.GetChild(i).gameObject);
+            guided.SetActive(false);                                   // AgeProfileManager turns it on in Profile B
 
-            var model = (GameObject)PrefabUtility.InstantiatePrefab(prefab, guided.transform);
-            model.transform.localPosition = Vector3.zero;
-            model.transform.localRotation = prefab.transform.localRotation;   // keep the import rotation (see Place)
-            model.transform.localScale    = prefab.transform.localScale;
-            // Turtle path: 3 m in front, a little below eye height (see HeadOrientationInput).
-            var steer = new SerializedObject(guided.GetComponent<HeadOrientationInput>());
-            steer.FindProperty("creatureLeadDistance").floatValue = 3f;
-            steer.FindProperty("creatureHeight").floatValue       = -0.3f;
-            steer.ApplyModifiedPropertiesWithoutUndo();
-            Debug.Log($"PVR|assign|{GuidedCreatureName} -> {GuidedCreatureModel}");
+            var school = guided.GetComponent<FishSchool>();
+            if (school == null) school = guided.AddComponent<FishSchool>();
+            var so = new SerializedObject(school);
+            so.FindProperty("fishPrefab").objectReferenceValue = prefab;
+            so.FindProperty("fishCount").intValue        = 1;
+            so.FindProperty("swimSpeed").floatValue      = 0.3f;
+            so.FindProperty("arriveDistance").floatValue = 1.0f;
+            so.FindProperty("bobAmplitude").floatValue   = 0.06f;
+            so.FindProperty("bobFrequency").floatValue   = 0.5f;
+            ApplyArc(so, GuidedCreatureName);
+            so.ApplyModifiedPropertiesWithoutUndo();
+            if (guided.GetComponent<HandPetting>() == null) guided.AddComponent<HandPetting>();
+
+            var profiles = UnityEngine.Object.FindFirstObjectByType<AgeProfileManager>(FindObjectsInactive.Include);
+            if (profiles != null)
+            {
+                var p = new SerializedObject(profiles);
+                p.FindProperty("guidedCreature").objectReferenceValue = guided;
+                p.FindProperty("guidedCreatureScale").floatValue      = 0.7f;   // about 0.65 m: pettable at arm's length
+                p.ApplyModifiedPropertiesWithoutUndo();
+            }
+            Debug.Log($"PVR|assign|{GuidedCreatureName} -> FishSchool({GuidedCreatureModel} x1) + HandPetting");
+        }
+
+        /// <summary>GazeGreetings on GameManager (bubbles reuse the scene's bubble material).
+        /// Every FishSchool, the turtle's included, adds its own GazeTarget at runtime.</summary>
+        private static void SetUpGreetings()
+        {
+            var gm = UnityEngine.Object.FindFirstObjectByType<GameManager>(FindObjectsInactive.Include)
+                     ?? throw new InvalidOperationException($"GameManager not found in {MainScene}");
+            var greetings = gm.GetComponent<GazeGreetings>();
+            if (greetings == null) greetings = gm.gameObject.AddComponent<GazeGreetings>();
+
+            var ctrl = UnityEngine.Object.FindFirstObjectByType<UnderwaterController>(FindObjectsInactive.Include);
+            var so = new SerializedObject(greetings);
+            if (ctrl != null)
+                so.FindProperty("bubbleTemplate").objectReferenceValue =
+                    new SerializedObject(ctrl).FindProperty("bubbleParticles").objectReferenceValue;
+            so.FindProperty("audioManager").objectReferenceValue =
+                UnityEngine.Object.FindFirstObjectByType<AmbientAudioManager>(FindObjectsInactive.Include);
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            Debug.Log("PVR|assign|GazeGreetings on GameManager");
         }
 
         private static void RemoveRetiredObjects()

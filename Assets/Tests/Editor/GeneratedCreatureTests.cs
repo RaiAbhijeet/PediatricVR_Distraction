@@ -349,6 +349,86 @@ namespace PediatricVR.Tests
             finally { if (openedHere) UnityEditor.SceneManagement.EditorSceneManager.CloseScene(scene, true); }
         }
 
+        private static readonly (string model, int style)[] Greeters =
+        {
+            // GreetStyle: 0 Wiggle, 1 FlipperWave, 2 Spin, 3 WingFlap, 4 Nod
+            ("Clownfish", 0), ("BlueTang", 0), ("YellowTang", 0), ("SeaTurtle", 1),
+            ("Dolphin", 2), ("MantaRay", 3), ("Whale", 4),
+        };
+
+        private static System.Collections.Generic.IEnumerable<string> Animals() => Greeters.Select(g => g.model);
+
+        [TestCaseSource(nameof(Animals))]
+        public void AnimalHasEyeBonesThatOwnItsEyes(string model)
+        {
+            // The wink squashes these bones; they must deform the mesh (be skin bones), one per side.
+            var go = AssetDatabase.LoadAssetAtPath<GameObject>(Folder + model + ".fbx");
+            var smr = go.GetComponentInChildren<SkinnedMeshRenderer>();
+            Assert.IsNotNull(smr, $"{model} is not skinned");
+            var names = smr.bones.Select(b => b.name).ToList();
+            CollectionAssert.Contains(names, "EyeL", $"{model} has no EyeL skin bone");
+            CollectionAssert.Contains(names, "EyeR", $"{model} has no EyeR skin bone");
+            var l = smr.bones.First(b => b.name == "EyeL").position;
+            var r = smr.bones.First(b => b.name == "EyeR").position;
+            Assert.Greater(Vector3.Distance(l, r), 0.01f, $"{model} eyes are not on opposite sides");
+        }
+
+        [TestCaseSource(nameof(Greeters))]
+        public void AnimalPrefabGreetsInItsOwnStyle((string model, int style) spec)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Prefabs/Generated/{spec.model}.prefab");
+            Assert.IsNotNull(prefab, $"prefab {spec.model} missing");
+            var greeter = prefab.GetComponents<MonoBehaviour>().FirstOrDefault(m => m != null && m.GetType().Name == "Greeter");
+            Assert.IsNotNull(greeter, $"{spec.model} prefab has no Greeter");
+            Assert.AreEqual(spec.style, new SerializedObject(greeter).FindProperty("style").enumValueIndex, "greet style");
+        }
+
+        [Test]
+        public void MainSceneHasGazeGreetingsWithBubblesAndATurtleTarget()
+        {
+            WithMainScene(scene =>
+            {
+                var all = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<MonoBehaviour>(true))
+                               .Where(m => m != null).ToList();
+                var greetings = all.FirstOrDefault(m => m.GetType().Name == "GazeGreetings");
+                Assert.IsNotNull(greetings, "GazeGreetings missing (run Assign To Main Scene Schools)");
+                var so = new SerializedObject(greetings);
+                Assert.IsNotNull(so.FindProperty("bubbleTemplate").objectReferenceValue, "bubble template not set");
+                Assert.IsNotNull(so.FindProperty("audioManager").objectReferenceValue, "audio manager not set");
+            });
+        }
+
+        private static MonoBehaviour Component(GameObject go, string typeName) =>
+            go.GetComponents<MonoBehaviour>().FirstOrDefault(m => m != null && m.GetType().Name == typeName);
+
+        [Test]
+        public void TurtleRoamsAsAOneAnimalSchoolAndCanBePetted()
+        {
+            WithMainScene(scene =>
+            {
+                var guided = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Transform>(true))
+                                  .Select(t => t.gameObject).FirstOrDefault(g => g.name == "GuidedCreature");
+                Assert.IsNotNull(guided, "GuidedCreature missing");
+                Assert.IsFalse(guided.activeSelf, "the turtle must start inactive (Profile B turns it on)");
+                Assert.AreEqual(0, GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(guided),
+                                "missing script on GuidedCreature (old head steering?)");
+                var school = Component(guided, "FishSchool");
+                Assert.IsNotNull(school, "GuidedCreature has no FishSchool (run Assign To Main Scene Schools)");
+                var so = new SerializedObject(school);
+                var prefab = so.FindProperty("fishPrefab").objectReferenceValue as GameObject;
+                Assert.IsNotNull(prefab);
+                Assert.AreEqual("SeaTurtle", prefab.name);
+                Assert.AreEqual(1, so.FindProperty("fishCount").intValue);
+                Assert.Greater(so.FindProperty("visitRadius").floatValue, 0f);
+                Assert.IsNotNull(Component(guided, "HandPetting"), "no HandPetting on the turtle");
+                Assert.AreEqual(0, guided.transform.childCount, "FishSchool spawns the turtle; no placed model");
+
+                var profiles = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<MonoBehaviour>(true))
+                                    .Single(m => m != null && m.GetType().Name == "AgeProfileManager");
+                Assert.AreSame(guided, new SerializedObject(profiles).FindProperty("guidedCreature").objectReferenceValue);
+            });
+        }
+
         [Test]
         public void PaletteTextureStaysSharp()
         {

@@ -85,6 +85,9 @@ namespace PediatricVR
         /// Called by AgeProfileManager to adjust music level per profile.
         /// Can be called before PlayAmbient() — target volume is stored.
         /// </summary>
+        /// <summary>The profile's music volume (0..1); greeting chimes follow it.</summary>
+        public float MusicVolume => musicTargetVolume;
+
         public void SetMusicVolume(float volume)
         {
             musicTargetVolume = Mathf.Clamp01(volume);

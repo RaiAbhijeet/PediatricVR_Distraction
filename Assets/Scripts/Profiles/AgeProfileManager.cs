@@ -3,11 +3,13 @@
 //
 // Applies per-profile configuration when a session starts.
 // Profile A (5–7): Fully passive. No child input. Slow, calm.
-// Profile B (8–10): Head-orientation steering. Slightly faster.
+// Profile B (8–10): Slightly faster, plus the sea turtle: it roams like the other creatures
+//                   (FishSchool) and comes to be petted when the child holds a hand out (HandPetting).
+// Greetings when the child looks at a creature (GazeGreetings) work in both profiles.
 //
 // GameObject setup:
 //   Attach to "GameManager" GameObject.
-//   Assign UnderwaterController and HeadOrientationInput references.
+//   Assign UnderwaterController, AmbientAudioManager and the GuidedCreature (turtle) references.
 // ============================================================
 
 using UnityEngine;
@@ -33,12 +35,12 @@ namespace PediatricVR
         // ── References ────────────────────────────────────────
         [Header("Scene References")]
         [SerializeField] private UnderwaterController underwaterController;
-        [SerializeField] private HeadOrientationInput headOrientationInput;
         [SerializeField] private AmbientAudioManager  audioManager;
         [Tooltip("Sea turtle — enabled only for Profile B. Must be inactive by default in scene.")]
         [SerializeField] private GameObject           guidedCreature;
-        [Tooltip("Scale of the guided creature. 1 = the generated model's real size (sea turtle about 0.9 m).")]
-        [SerializeField] private float                guidedCreatureScale = 1f;
+        [Tooltip("Scale of the guided creature. 1 = the generated model's real size (sea turtle about 0.9 m); "
+               + "smaller suits petting at arm's length.")]
+        [SerializeField] private float                guidedCreatureScale = 0.7f;
 
         // ══════════════════════════════════════════════════════
         // Public API
@@ -81,11 +83,8 @@ namespace PediatricVR
             if (audioManager != null)
                 audioManager.SetMusicVolume(profileA_musicVolume);
 
-            if (headOrientationInput != null)
-                headOrientationInput.enabled = false;
-
-            // Profile A: passive — no guided creature (turtle)
-            if (guidedCreature != null) guidedCreature.SetActive(false);
+            // Profile A: passive — no turtle
+            SetGuidedCreature(false);
         }
 
         private void ApplyProfileB()
@@ -100,16 +99,21 @@ namespace PediatricVR
             if (audioManager != null)
                 audioManager.SetMusicVolume(profileB_musicVolume);
 
-            if (headOrientationInput != null)
-                headOrientationInput.enabled = true;
+            // Profile B: the turtle swims in from the side and roams in front of the child.
+            SetGuidedCreature(true);
+        }
 
-            // Profile B: guided — show the sea turtle. HeadOrientationInput places it in front of the
-            // child (facing them) when it becomes active, and steers it from then on.
-            if (guidedCreature != null)
+        private void SetGuidedCreature(bool on)
+        {
+            if (guidedCreature == null) return;
+            if (on)
             {
                 guidedCreature.transform.localScale = Vector3.one * guidedCreatureScale;
-                guidedCreature.SetActive(true);
+                guidedCreature.SetActive(true);                     // spawns the turtle on first use (FishSchool.Awake)
             }
+            var school = guidedCreature.GetComponent<FishSchool>();
+            if (school != null) school.SetActive(on);
+            if (!on) guidedCreature.SetActive(false);
         }
 
         /// <summary>
@@ -117,8 +121,7 @@ namespace PediatricVR
         /// </summary>
         public void ResetProfile()
         {
-            if (guidedCreature != null)      guidedCreature.SetActive(false);
-            if (headOrientationInput != null) headOrientationInput.enabled = false;
+            SetGuidedCreature(false);
         }
     }
 }

@@ -81,18 +81,6 @@ namespace PediatricVR
             return PointAt(angle, Lerp(s.minDistance, s.maxDistance, rng), Lerp(s.minHeight, s.maxHeight, rng));
         }
 
-        /// <summary>
-        /// Guided turtle: target angle on its arc from the child's head yaw (relative to the session forward).
-        /// Inside the dead zone it returns null (the caller lets the turtle drift on its own).
-        /// </summary>
-        public static float? GazeTargetAngle(float relativeYawDeg, float deadZoneDeg, float fullSteerDeg, float maxTargetDeg)
-        {
-            float abs = Mathf.Abs(relativeYawDeg);
-            if (abs < deadZoneDeg) return null;
-            float t = Mathf.Clamp01((abs - deadZoneDeg) / Mathf.Max(0.01f, fullSteerDeg - deadZoneDeg));
-            return Mathf.Sign(relativeYawDeg) * t * maxTargetDeg;
-        }
-
         private static float Lerp(float a, float b, System.Random rng) => a + (b - a) * (float)rng.NextDouble();
     }
 }

@@ -9,7 +9,8 @@ Read the repo `CLAUDE.md` and the relevant section of `DEPLOYMENT_GUIDE.md` firs
   head. Movement in the scene is slow and smooth. Fades are the only way to change scenes.
 - Keep a stable frame rate (72 Hz minimum, 90 Hz target). Check the cost of new meshes, particles and audio
   against mobile limits (ASTC textures, Vorbis audio, low-poly models, LODs).
-- Creatures stay at least about 1 m from the head.
+- Creatures stay at least about 1 m from the head. The one exception is hand petting (Profile B): the turtle comes
+  closer only when the child holds out a hand, slowly and side-on, and its centre stays at least 0.6 m from the head.
 
 **World-space UI (metric units)**
 - Panels the child or nurse must read: 1.5 to 2.5 m in front of the head (the idle canvas is at 2.0 m, 1.8 × 1.0 m),
