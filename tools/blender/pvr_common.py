@@ -71,6 +71,8 @@ class MeshBuilder:
     def __init__(self):
         self.bm = bmesh.new()
         self.uv = self.bm.loops.layers.uv.new("UVMap")
+        self._eye_verts = []          # (BMVert, is_shine) of every "eye"/"shine" sphere
+        self.eye_indices = []         # (vertex index, is_shine), filled by to_object for add_eye_bones
 
     def paint(self, face, colour):
         for loop in face.loops:
@@ -101,6 +103,8 @@ class MeshBuilder:
         for f in {f for v in ret["verts"] for f in v.link_faces}:
             self.paint(f, colour)
             f.smooth = True
+        if colour in ("eye", "shine"):
+            self._eye_verts.extend((v, colour == "shine") for v in ret["verts"])
 
     def loft(self, sections, seg, colour_fn, cap_front=None, cap_back=None, smooth=True):
         """Rings of `seg` vertices along X; returns the rings.
@@ -141,6 +145,8 @@ class MeshBuilder:
     def to_object(self, name):
         mesh = bpy.data.meshes.new(name)
         self.bm.normal_update()
+        self.bm.verts.index_update()
+        self.eye_indices = [(v.index, shine) for v, shine in self._eye_verts]
         self.bm.to_mesh(mesh)
         self.bm.free()
         obj = bpy.data.objects.new(name, mesh)
@@ -263,6 +269,77 @@ def add_swim_rig(obj, joints_y, amplitudes_deg, phase_step=0.7, seconds=1.0, fps
 
 
 # ── Export ───────────────────────────────────────────────────────────────
+
+def smile_line(mb, surface, u_from, u_to, a_from_deg, a_to_deg, width, lift=0.0015,
+               colour="black", steps=8, curve=2.2):
+    """Friendly smile: a thin dark strip on both sides of a body built as rings around the X axis.
+
+    surface(u, ang) -> Vector: point on the body at position u along it and ring angle ang (radians;
+    0 = side line on the +Y side, +90 degrees = top), like the creature scripts' surface()/loft rings.
+    The line runs from u_from (mouth, near the nose) to u_to and from a_from_deg to a_to_deg; with
+    curve > 1 it stays low first and rises at the end, so the corner of the mouth turns up.
+    width and lift (distance above the skin) are in metres. Mirrored to the -Y side automatically.
+    """
+    def side_ang(a_deg, side):
+        return math.radians(a_deg) if side > 0 else math.pi - math.radians(a_deg)
+
+    for side in (1, -1):
+        lo, hi, out = [], [], []
+        for k in range(steps + 1):
+            s = k / steps
+            u = u_from + (u_to - u_from) * s
+            a = a_from_deg + (a_to_deg - a_from_deg) * s ** curve
+            centre = (surface(u, 0.0) + surface(u, math.pi)) / 2
+            r = max((surface(u, side_ang(a, side)) - centre).length, 1e-3)
+            da = math.degrees(width / r) / 2
+            p_lo, p_hi = surface(u, side_ang(a - da, side)), surface(u, side_ang(a + da, side))
+            n_lo, n_hi = (p_lo - centre).normalized(), (p_hi - centre).normalized()
+            lo.append(mb.bm.verts.new(p_lo + n_lo * lift))
+            hi.append(mb.bm.verts.new(p_hi + n_hi * lift))
+            out.append(n_lo)
+        for k in range(steps):
+            quad = (lo[k], lo[k + 1], hi[k + 1], hi[k])
+            n = (quad[1].co - quad[0].co).cross(quad[2].co - quad[0].co)
+            mb.face(quad if n.dot(out[k]) >= 0 else tuple(reversed(quad)), colour)
+
+
+def add_eye_bones(obj, eye_indices, parent_bone="Spine0"):
+    """Two bones, EyeR (+X side) and EyeL (-X side), each owning one eye with its shine dot.
+
+    Call after add_swim_rig (and after any extra bones), with MeshBuilder.eye_indices. The bones point up
+    (+Z) from the eye centre and are children of `parent_bone`, so the eyes follow the swim. Unity squashes
+    them for a blink or wink (Greeter.cs). Eye vertices are moved out of every other vertex group.
+    """
+    arm = obj.parent
+    if arm is None or arm.type != "ARMATURE":
+        raise ValueError("add_eye_bones needs the armature from add_swim_rig as the object's parent")
+    verts = obj.data.vertices
+    eyes = {"EyeR": [i for i, sh in eye_indices if not sh and verts[i].co.x > 0],
+            "EyeL": [i for i, sh in eye_indices if not sh and verts[i].co.x < 0]}
+    if not eyes["EyeR"] or not eyes["EyeL"]:
+        raise ValueError("expected one eye on each side (x > 0 and x < 0)")
+    centres = {n: sum((verts[i].co for i in ids), Vector()) / len(ids) for n, ids in eyes.items()}
+    radius = {n: max((verts[i].co - centres[n]).length for i in ids) for n, ids in eyes.items()}
+    for i, sh in eye_indices:                       # shine dots belong to the nearer eye
+        if sh:
+            n = min(centres, key=lambda k: (verts[i].co - centres[k]).length)
+            eyes[n].append(i)
+
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    for n in eyes:
+        b = arm.data.edit_bones.new(n)
+        b.head = centres[n]
+        b.tail = centres[n] + Vector((0, 0, max(radius[n] * 1.5, 0.005)))
+        b.parent = arm.data.edit_bones[parent_bone]
+        b.use_connect = False
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    for n, ids in eyes.items():
+        for vg in obj.vertex_groups:
+            vg.remove(ids)
+        obj.vertex_groups.new(name=n).add(ids, 1.0, "REPLACE")
+
 
 def export_fbx(path):
     # Static pieces have no armature: export no animation, otherwise Blender writes a

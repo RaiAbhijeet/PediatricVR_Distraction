@@ -136,6 +136,8 @@ dolphin = mb.to_object("Dolphin")
 pc.add_swim_rig(dolphin, joints_y=[y * SCALE for y in (0.90, 0.45, 0.0, -0.45, -0.85, -1.20)],
                 amplitudes_deg=[2.0, 3.5, 7.0, 11.0, 15.0], phase_step=0.8, seconds=1.8, axis="X")
 
+pc.add_eye_bones(dolphin, mb.eye_indices)       # EyeL/EyeR: blink and wink in Unity (Greeter)
+
 dims = dolphin.dimensions
 print(f"CREATURE|Dolphin|tris={pc.triangle_count(dolphin)}|size_m=({dims.x:.3f}, {dims.y:.3f}, {dims.z:.3f})")
 

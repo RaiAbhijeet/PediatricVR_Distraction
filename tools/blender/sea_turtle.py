@@ -98,9 +98,23 @@ for k in range(SEG):
     mb.face((rings[0][n], rings[0][k], back), shell_col(US[0], k), smooth=True)
 
 # head: rounded, tucked under the shell front
-mb.loft([(0.27, 0.055, 0.050, -0.005), (0.33, 0.076, 0.066, 0.000), (0.390, 0.088, 0.076, 0.008),
-         (0.445, 0.072, 0.062, 0.004), (0.485, 0.040, 0.034, -0.002)],
-        10, lambda i, s: SKIN, cap_front=SKIN, cap_back=SKIN)
+HEAD = [(0.27, 0.055, 0.050, -0.005), (0.33, 0.076, 0.066, 0.000), (0.390, 0.088, 0.076, 0.008),
+        (0.445, 0.072, 0.062, 0.004), (0.485, 0.040, 0.034, -0.002)]
+mb.loft(HEAD, 10, lambda i, s: SKIN, cap_front=SKIN, cap_back=SKIN)
+
+
+def head_surface(x, ang):
+    """Point on the head loft (linear between sections): x along the body, ang as in the loft rings."""
+    for (x0, w0, h0, z0), (x1, w1, h1, z1) in zip(HEAD, HEAD[1:]):
+        if x0 <= x <= x1:
+            k = (x - x0) / (x1 - x0)
+            w, h, z = w0 + (w1 - w0) * k, h0 + (h1 - h0) * k, z0 + (z1 - z0) * k
+            return Vector((x, math.cos(ang) * w, z + math.sin(ang) * h))
+    raise ValueError(x)
+
+
+# friendly smile from the front of the head back to below the eye (no beak edge, no teeth)
+pc.smile_line(mb, head_surface, 0.478, 0.405, -30, -8, width=0.005, lift=0.0015)
 
 # short rounded tail
 mb.loft([(-0.385, 0.018, 0.016, -0.012), (-0.36, 0.028, 0.024, -0.010), (-0.30, 0.045, 0.036, -0.004)],
@@ -160,6 +174,8 @@ for name in FLIPPERS:
         pb.rotation_euler = (math.radians(sweep) * math.cos(ph), 0.0,
                              -sign * math.radians(flap) * math.sin(ph))
         pb.keyframe_insert("rotation_euler", frame=f)
+
+pc.add_eye_bones(turtle, mb.eye_indices)       # EyeL/EyeR: blink and wink in Unity (Greeter)
 
 dims = turtle.dimensions
 print(f"CREATURE|SeaTurtle|tris={pc.triangle_count(turtle)}|size_m=({dims.x:.3f}, {dims.y:.3f}, {dims.z:.3f})")

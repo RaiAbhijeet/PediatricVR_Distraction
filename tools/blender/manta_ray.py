@@ -219,6 +219,8 @@ for tag in "RL":
             pb.rotation_euler = (ang, 0.0, 0.0)
             pb.keyframe_insert("rotation_euler", frame=fr)
 
+pc.add_eye_bones(ray, mb.eye_indices)       # EyeL/EyeR: blink and wink in Unity (Greeter)
+
 dims = ray.dimensions
 print(f"CREATURE|MantaRay|tris={pc.triangle_count(ray)}|size_m=({dims.x:.3f}, {dims.y:.3f}, {dims.z:.3f})")
 

@@ -143,6 +143,8 @@ whale = mb.to_object("Whale")
 pc.add_swim_rig(whale, joints_y=[y * SCALE for y in (1.55, 0.70, 0.0, -0.70, -1.30, -1.90)],
                 amplitudes_deg=[1.0, 1.5, 3.0, 5.5, 8.0], phase_step=0.8, seconds=3.0, axis="X")
 
+pc.add_eye_bones(whale, mb.eye_indices)       # EyeL/EyeR: blink and wink in Unity (Greeter)
+
 dims = whale.dimensions
 print(f"CREATURE|Whale|tris={pc.triangle_count(whale)}|size_m=({dims.x:.3f}, {dims.y:.3f}, {dims.z:.3f})")
 

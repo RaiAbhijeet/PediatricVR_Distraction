@@ -28,6 +28,9 @@ or hand-edited file. Blender 5.3: `C:\Program Files\Blender Foundation\Blender 5
 - Spine bones are named `Spine0` (head) .. `SpineN` (tail): `add_swim_rig(..., axis="Z")` for fish,
   `axis="X"` for up-and-down tails (dolphin). Extra bones (flippers, wings) are added in the creature script
   with their own keyframes in the same `Swim` action. The facing test needs `Spine0` in front of the last spine bone.
+- Animals with eyes call `pc.add_eye_bones(obj, mb.eye_indices)` last, after all other bones: it adds `EyeL`/`EyeR`
+  (eyes made with `MeshBuilder.sphere(..., "eye")` / `"shine"`), which Unity squashes for the wink. Add the model
+  to `GreetStyles` in `GeneratedCreaturesTool.cs` so its prefab gets a `Greeter`.
 - Static pieces (rock, shell, starfish, coral) have no rig.
 
 **Workflow**

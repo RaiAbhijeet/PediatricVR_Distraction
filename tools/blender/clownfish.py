@@ -116,12 +116,17 @@ for side in (1, -1):
     mb.sphere(c, 0.0105, "eye", segs=8, rings=5)
     mb.sphere(c + Vector((0.004, side * 0.0085, 0.004)), 0.0028, "shine", segs=5, rings=3)
 
+# friendly smile from the mouth back towards the eye (no teeth)
+pc.smile_line(mb, surface, 0.985, 0.925, -22, -6, width=0.0028)
+
 mb.rotate_nose_to_plus_y()
 fish = mb.to_object("Clownfish")
 
 # nose at y = +0.10, tail fin tip at y = -0.155
 pc.add_swim_rig(fish, joints_y=[0.105, 0.03, -0.02, -0.07, -0.16],
                 amplitudes_deg=[2.5, 4.0, 7.0, 12.0], phase_step=0.7, seconds=1.0)
+
+pc.add_eye_bones(fish, mb.eye_indices)       # EyeL/EyeR: blink and wink in Unity (Greeter)
 
 dims = fish.dimensions
 print(f"CREATURE|Clownfish|tris={pc.triangle_count(fish)}|size_m=({dims.x:.3f}, {dims.y:.3f}, {dims.z:.3f})")
