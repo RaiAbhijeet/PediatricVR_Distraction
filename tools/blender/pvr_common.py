@@ -1,0 +1,303 @@
+# PediatricVR — shared helpers for generated creatures (Blender 5.x, run headless).
+#
+# Conventions (checked by the Unity EditMode tests in Assets/Tests/Editor):
+#   - Units are metres. Creatures are built with the nose towards Blender +Y, Z up.
+#     The FBX export (forward -Z, up Y) plus Unity's baked axis conversion then makes
+#     them face Unity +Z (checked by the FacesPositiveZ test).
+#   - Colours come from one shared palette texture. Every face samples exactly one swatch,
+#     so colour borders stay sharp at any distance. One shared material for all creatures.
+#   - Swim animation: a bone chain along the body with a looping side-to-side wave,
+#     action name "Swim", exported in the FBX.
+import math
+import os
+
+import bmesh
+import bpy
+from mathutils import Vector
+
+# ── Palette (order matters: it defines the swatch positions in the texture) ──
+PALETTE = {
+    "orange": (1.00, 0.42, 0.04),
+    "white":  (0.97, 0.97, 0.95),
+    "black":  (0.03, 0.03, 0.04),
+    "eye":    (0.02, 0.02, 0.03),
+    "shine":  (1.00, 1.00, 1.00),
+}
+PALETTE_NAMES = list(PALETTE)
+SWATCH_PX = 4                     # pixels per swatch (point-filtered in Unity)
+MATERIAL_NAME = "PediatricVR_Creatures"
+PALETTE_FILE = "PediatricVR_Palette.png"
+
+
+def reset_scene():
+    """Empty scene. The factory scene has a 2 m cube around the origin."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def swatch_uv(name):
+    i = PALETTE_NAMES.index(name)
+    return Vector(((i + 0.5) / len(PALETTE_NAMES), 0.5))
+
+
+class MeshBuilder:
+    """Collects geometry in one BMesh; every face is painted with one palette swatch."""
+
+    def __init__(self):
+        self.bm = bmesh.new()
+        self.uv = self.bm.loops.layers.uv.new("UVMap")
+
+    def paint(self, face, colour):
+        for loop in face.loops:
+            loop[self.uv].uv = swatch_uv(colour)
+
+    def face(self, verts, colour, smooth=False):
+        f = self.bm.faces.new(verts)
+        self.paint(f, colour)
+        f.smooth = smooth
+        return f
+
+    def fin(self, base_pts, outer_pts, rim=0.16, colour="orange", rim_colour="black"):
+        """Flat fin from a base line to an outer line; the outer `rim` part gets the rim colour.
+        Double-sided by a mirrored copy on separate vertices (works with back-face culling)."""
+        rows = (0.0, 1.0 - rim, 1.0)
+        for side in (0, 1):
+            grid = [[self.bm.verts.new(b.lerp(o, r)) for b, o in zip(base_pts, outer_pts)] for r in rows]
+            for r in range(len(rows) - 1):
+                col = colour if r == 0 else rim_colour
+                for k in range(len(base_pts) - 1):
+                    quad = (grid[r][k], grid[r][k + 1], grid[r + 1][k + 1], grid[r + 1][k])
+                    self.face(quad if side == 0 else tuple(reversed(quad)), col)
+
+    def sphere(self, center, radius, colour, segs=8, rings=5):
+        ret = bmesh.ops.create_uvsphere(self.bm, u_segments=segs, v_segments=rings, radius=radius)
+        for v in ret["verts"]:
+            v.co += center
+        for f in {f for v in ret["verts"] for f in v.link_faces}:
+            self.paint(f, colour)
+            f.smooth = True
+
+    def rotate_nose_to_plus_y(self):
+        """Geometry is easiest to write with the nose on +X; turn it to Blender +Y."""
+        for v in self.bm.verts:
+            x, y, z = v.co
+            v.co = Vector((-y, x, z))
+
+    def to_object(self, name):
+        mesh = bpy.data.meshes.new(name)
+        self.bm.normal_update()
+        self.bm.to_mesh(mesh)
+        self.bm.free()
+        obj = bpy.data.objects.new(name, mesh)
+        bpy.context.scene.collection.objects.link(obj)
+        obj.data.materials.append(creature_material())
+        return obj
+
+
+def palette_image():
+    img = bpy.data.images.get(PALETTE_FILE)
+    if img:
+        return img
+    w, h = len(PALETTE_NAMES) * SWATCH_PX, SWATCH_PX
+    img = bpy.data.images.new(PALETTE_FILE, width=w, height=h)
+    px = []
+    for _ in range(h):
+        for x in range(w):
+            r, g, b = PALETTE[PALETTE_NAMES[x // SWATCH_PX]]
+            px += [r, g, b, 1.0]
+    img.pixels = px
+    return img
+
+
+def save_palette(out_dir):
+    img = palette_image()
+    img.filepath_raw = os.path.join(out_dir, PALETTE_FILE)
+    img.file_format = "PNG"
+    img.save()
+
+
+def creature_material():
+    mat = bpy.data.materials.get(MATERIAL_NAME)
+    if mat:
+        return mat
+    mat = bpy.data.materials.new(MATERIAL_NAME)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = palette_image()
+    tex.interpolation = "Closest"
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.45
+    return mat
+
+
+def triangle_count(obj):
+    return sum(len(p.vertices) - 2 for p in obj.data.polygons)
+
+
+# ── Swim rig ─────────────────────────────────────────────────────────────
+
+def add_swim_rig(obj, joints_y, amplitudes_deg, phase_step=0.7, seconds=1.0, fps=24, name="Swim"):
+    """Bone chain along the body (Y axis) with a looping side-to-side wave.
+
+    joints_y: y positions of the bone heads/tails, nose first (len = bones + 1); works in
+              either direction along Y.
+    amplitudes_deg: yaw amplitude per bone; small at the head, large at the tail.
+    """
+    arm_data = bpy.data.armatures.new(obj.name + "_Rig")
+    arm = bpy.data.objects.new(obj.name + "_Rig", arm_data)
+    bpy.context.scene.collection.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    names, parent = [], None
+    for i in range(len(joints_y) - 1):
+        b = arm_data.edit_bones.new(f"Spine{i}")
+        b.head = Vector((0, joints_y[i], 0))
+        b.tail = Vector((0, joints_y[i + 1], 0))
+        b.roll = 0.0
+        if parent:
+            b.parent = parent
+            b.use_connect = True
+        parent = b
+        names.append(b.name)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    # weights: linear blend between neighbouring bone centres, measured from the nose
+    sign = 1.0 if joints_y[-1] > joints_y[0] else -1.0
+    centres = [sign * (joints_y[i] + joints_y[i + 1]) / 2 for i in range(len(names))]
+    groups = [obj.vertex_groups.new(name=n) for n in names]
+    for v in obj.data.vertices:
+        y = sign * v.co.y
+        if y <= centres[0]:
+            groups[0].add([v.index], 1.0, "REPLACE")
+            continue
+        if y >= centres[-1]:
+            groups[-1].add([v.index], 1.0, "REPLACE")
+            continue
+        for i in range(len(centres) - 1):
+            if centres[i] <= y <= centres[i + 1]:
+                k = (y - centres[i]) / (centres[i + 1] - centres[i])
+                groups[i].add([v.index], 1.0 - k, "REPLACE")
+                groups[i + 1].add([v.index], k, "REPLACE")
+                break
+
+    obj.parent = arm
+    mod = obj.modifiers.new("Armature", "ARMATURE")
+    mod.object = arm
+
+    # looping wave: bone i yaws with amplitude A_i and a phase lag towards the tail
+    scene = bpy.context.scene
+    scene.render.fps = fps
+    frames = int(round(seconds * fps))
+    scene.frame_start, scene.frame_end = 0, frames
+    arm.animation_data_create()
+    action = bpy.data.actions.new(name)
+    arm.animation_data.action = action
+    for i, n in enumerate(names):
+        pb = arm.pose.bones[n]
+        pb.rotation_mode = "XYZ"
+        for f in range(0, frames + 1, 2):
+            ang = math.radians(amplitudes_deg[i]) * math.sin(2 * math.pi * f / frames - phase_step * i)
+            pb.rotation_euler = (0.0, 0.0, ang)
+            pb.keyframe_insert("rotation_euler", frame=f)
+    return arm
+
+
+# ── Export ───────────────────────────────────────────────────────────────
+
+def export_fbx(path):
+    bpy.ops.export_scene.fbx(
+        filepath=path,
+        use_selection=False,
+        object_types={"ARMATURE", "MESH"},
+        apply_unit_scale=True,
+        apply_scale_options="FBX_SCALE_UNITS",
+        axis_forward="-Z",
+        axis_up="Y",
+        add_leaf_bones=False,
+        use_armature_deform_only=True,
+        bake_anim=True,
+        bake_anim_use_all_bones=True,
+        bake_anim_use_nla_strips=False,
+        bake_anim_use_all_actions=False,
+        bake_anim_force_startend_keying=True,
+        bake_anim_simplify_factor=0.0,
+        path_mode="STRIP",
+    )
+
+
+# ── Preview renders (for review before Unity) ───────────────────────────
+
+def _background(a):
+    import numpy as np
+    hgt = a.shape[0]
+    grad = np.linspace(0.0, 1.0, hgt)[:, None, None]
+    bg = np.concatenate([(0.01 + 0.05 * grad), (0.10 + 0.18 * grad), (0.20 + 0.25 * grad),
+                         np.ones_like(grad)], axis=2)
+    bg = np.broadcast_to(bg, a.shape)
+    al = a[:, :, 3:4]
+    return np.concatenate([a[:, :, :3] * al + bg[:, :, :3] * (1 - al), np.ones_like(al)], axis=2)
+
+
+def render_previews(out_png, size, frames=(0, 6, 12, 18)):
+    """Row 1: side and three-quarter view at rest. Row 2: top view at four animation frames."""
+    import numpy as np
+    scene = bpy.context.scene
+    for eng in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
+        try:
+            scene.render.engine = eng
+            break
+        except TypeError:
+            pass
+    scene.render.resolution_x, scene.render.resolution_y = 480, 360
+    scene.render.film_transparent = True
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.view_settings.view_transform = "Standard"
+    world = bpy.data.worlds.new("Water")
+    scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs[0].default_value = (0.03, 0.12, 0.22, 1)
+
+    sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
+    sun.data.energy = 3.5
+    sun.rotation_euler = (math.radians(30), math.radians(-20), 0)
+    scene.collection.objects.link(sun)
+    fill = bpy.data.objects.new("Fill", bpy.data.lights.new("Fill", "AREA"))
+    fill.data.energy, fill.data.size = 25 * (size / 0.25) ** 2, 0.6 * size / 0.25
+    fill.location = (-0.4 * size / 0.25, -0.3 * size / 0.25, 0.3 * size / 0.25)
+    fill.visible_camera = False
+    scene.collection.objects.link(fill)
+
+    target = bpy.data.objects.new("Target", None)
+    scene.collection.objects.link(target)
+    cam = bpy.data.objects.new("Cam", bpy.data.cameras.new("Cam"))
+    cam.data.lens = 50
+    scene.collection.objects.link(cam)
+    con = cam.constraints.new("TRACK_TO")
+    con.target, con.track_axis, con.up_axis = target, "TRACK_NEGATIVE_Z", "UP_Y"
+    scene.camera = cam
+
+    d = size / 0.25 * 0.6
+    shots = [("side", (-d, 0, 0), 0), ("three_quarter", (-0.65 * d, -0.6 * d, 0.3 * d), 0)]
+    shots += [(f"top_f{f}", (0, 0.001, d * 1.1), f) for f in frames]
+    tiles = []
+    tmp = os.path.join(os.path.dirname(out_png), "_preview_tmp.png")
+    for name, loc, frame in shots:
+        scene.frame_set(frame)
+        cam.location = loc
+        scene.render.filepath = tmp
+        bpy.ops.render.render(write_still=True)
+        im = bpy.data.images.load(tmp, check_existing=False)
+        tiles.append(_background(np.array(im.pixels[:]).reshape(im.size[1], im.size[0], 4)))
+        bpy.data.images.remove(im)
+    os.remove(tmp)
+    blank = _background(np.zeros_like(tiles[0]))
+    row1 = np.concatenate([tiles[0], tiles[1], blank, blank], axis=1)
+    row2 = np.concatenate(tiles[2:6], axis=1)
+    sheet = np.concatenate([row2, row1], axis=0)       # image rows are stored bottom-up
+    out = bpy.data.images.new("sheet", sheet.shape[1], sheet.shape[0])
+    out.pixels = sheet.ravel().tolist()
+    out.filepath_raw = out_png
+    out.file_format = "PNG"
+    out.save()
